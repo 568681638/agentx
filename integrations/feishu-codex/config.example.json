@@ -1,0 +1,8 @@
+{
+  "owner": "ou_replace_with_your_open_id",
+  "profile": "codex-bridge",
+  "codex": "C:/path/to/codex.exe",
+  "larkRunner": "C:/path/to/npm/node_modules/@larksuite/cli/scripts/run.js",
+  "codexHome": "C:/path/to/.codex",
+  "localProject": "C:/path/to/your/workspace"
+}
