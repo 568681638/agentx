@@ -1,0 +1,20 @@
+{
+  "name": "ai-agent-local",
+  "interface": {
+    "displayName": "AI Agent Local"
+  },
+  "plugins": [
+    {
+      "name": "claude-code-sidebar",
+      "source": {
+        "source": "local",
+        "path": "./integrations/claude-code-sidebar"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

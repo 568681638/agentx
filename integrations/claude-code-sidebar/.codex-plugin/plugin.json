@@ -1,0 +1,12 @@
+{
+  "name": "claude-code-sidebar",
+  "version": "0.3.2",
+  "description": "Open local Claude Code sessions in a dedicated sidebar app.",
+  "mcpServers": "./.mcp.json",
+  "requires_local_executor": true,
+  "interface": {
+    "displayName": "Claude Code",
+    "shortDescription": "Claude Code sessions on this computer",
+    "category": "Productivity"
+  }
+}

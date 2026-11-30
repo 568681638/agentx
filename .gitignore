@@ -8,5 +8,6 @@ integrations/feishu-codex/state.json
 integrations/feishu-codex/state.tmp
 integrations/feishu-codex/bridge.log
 integrations/feishu-codex/*.tmp
+integrations/claude-code-sidebar/.mcp.json
 .env
 .env.*

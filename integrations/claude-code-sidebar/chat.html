@@ -1,0 +1,1861 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Code</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.55 system-ui, sans-serif; --base:#fbfaf8; --panel:#f3f1ed; --ink:#24211e; --muted:#6c655e; --line:#e3ddd5; --accent:#a84f36; --soft:#f4e5de; --hover:#ebe7e1; }
+  @media(prefers-color-scheme:dark) { :root { --base:#22201e; --panel:#292623; --ink:#f2ede7; --muted:#b8ada3; --line:#453f3a; --accent:#db927a; --soft:#412f29; --hover:#34302c; } }
+  * { box-sizing:border-box; }
+  [hidden] { display:none !important; }
+  body { margin:0; height:100vh; display:grid; grid-template-columns:minmax(190px,264px) minmax(0,1fr); color:var(--ink); background:var(--base); }
+  button, input, select, textarea { font:inherit; color:inherit; border-radius:8px; }
+  button { cursor:pointer; border:0; background:transparent; padding:4px 8px; }
+  button:disabled { opacity:.5; cursor:default; }
+  small, .muted { color:var(--muted); }
+
+  aside { display:flex; flex-direction:column; min-height:0; padding:14px 8px 10px; border-right:1px solid var(--line); background:var(--panel); }
+  .brand { display:flex; align-items:center; gap:2px; padding:0 6px 10px; }
+  .brand strong { flex:1; font-size:15px; letter-spacing:-.01em; }
+  .brand button { color:var(--muted); font-size:12px; }
+  .brand button:hover, .foot button:hover { color:var(--ink); background:var(--hover); }
+  #search, #addpath { width:100%; padding:6px 10px; border:1px solid var(--line); background:var(--base); margin-bottom:8px; }
+  #tree { flex:1; overflow:auto; min-height:0; }
+  .foot { padding-top:6px; border-top:1px solid var(--line); }
+  .foot button { width:100%; text-align:left; color:var(--muted); font-size:12px; }
+  .group { margin-bottom:8px; }
+  .gh, .row { display:flex; align-items:center; border-radius:8px; }
+  .gh { color:var(--muted); font-size:12px; font-weight:600; letter-spacing:.02em; }
+  .gh .name { flex:1; min-width:0; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 6px; color:inherit; }
+  .gh .name:hover { color:var(--ink); }
+  .act { color:var(--muted); display:inline-flex; align-items:center; }
+  .gh .act, .row .act { opacity:.55; }
+  .gh:hover .act, .row:hover .act, .act:focus-visible, .act[aria-expanded=true] { opacity:1; }
+  .act:hover { color:var(--ink); background:var(--hover); }
+  .ico { width:15px; height:15px; flex:none; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+  .gh .name { display:flex; align-items:center; gap:6px; }
+  .gh .name span { overflow:hidden; text-overflow:ellipsis; }
+  .row { padding-left:6px; }
+  .row:hover { background:var(--hover); }
+  .row[aria-current=true] { background:var(--soft); }
+  .row .open { flex:1; min-width:0; display:flex; align-items:center; gap:6px; text-align:left; padding:6px 4px; }
+  .row .t { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .row small { flex:none; font-size:11px; }
+  .row input { flex:1; min-width:0; margin:2px 4px; padding:3px 6px; border:1px solid var(--accent); background:var(--base); }
+  .turn-spinner { display:inline-block; width:13px; height:13px; flex:none; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:turn-spin .8s linear infinite; }
+  .turn-indicator { display:inline-grid; place-items:center; width:13px; height:13px; flex:none; }
+  .turn-indicator .unread-dot { width:7px; height:7px; border-radius:50%; background:var(--accent); }
+  .turn-progress { display:flex; align-items:center; gap:8px; color:var(--muted); }
+  @keyframes turn-spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion:reduce) { .turn-spinner { animation:none; } }
+  .none { padding:4px 10px 6px 12px; font-size:12px; color:var(--muted); }
+
+  main { display:grid; grid-template-rows:minmax(0,1fr) auto; min-width:0; min-height:0; }
+  #messages { overflow:auto; padding:22px max(20px, calc((100% - 770px)/2)) 8px; }
+  #empty { padding:clamp(28px, 14vh, 120px) 0 0; }
+  #empty h2 { font-size:clamp(22px,4vw,34px); line-height:1.15; letter-spacing:-.03em; margin:0 0 6px; }
+  #empty p { margin:0 0 16px; overflow-wrap:anywhere; }
+  #empty button { margin:0 8px 8px 0; border:1px solid var(--line); background:var(--panel); padding:7px 12px; }
+  #empty button:hover { border-color:var(--accent); }
+  article { overflow-wrap:anywhere; margin:6px 0 20px; }
+  article > strong { display:block; font-size:12px; color:var(--muted); margin-bottom:2px; }
+  article[data-role=user] { background:var(--soft); border-radius:12px; padding:10px 14px; margin-left:14%; }
+  article[data-role=user] > strong { display:none; }
+  article[data-error=true] .md { color:var(--accent); }
+  .reply-footer { display:flex; align-items:center; gap:8px; min-height:23px; margin-top:4px; }
+  .reply-footer .meta { min-width:0; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .rewind-review { max-width:min(520px,90vw); color:var(--ink); background:var(--base); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .rewind-review::backdrop { background:#0006; }
+  .rewind-review ul { max-height:35vh; overflow:auto; overflow-wrap:anywhere; margin:10px 0; padding-inline-start:22px; }
+  .rewind-review .actions { display:flex; justify-content:flex-end; gap:8px; }
+  .rewind-review button { border:1px solid var(--line); }
+  main { position:relative; }
+  #jump-latest { position:absolute; bottom:calc(var(--composer-height, 120px) + 8px); left:50%; transform:translateX(-50%); color:var(--ink); background:var(--base); border:1px solid var(--line); border-radius:16px; box-shadow:0 2px 8px #0002; }
+  article .shots { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
+  article .shots img { display:block; max-height:160px; max-width:240px; border-radius:8px; border:1px solid var(--line); }
+  .tool-images { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; padding:8px 12px 12px; }
+  .tool-images img { display:block; max-width:100%; max-height:380px; object-fit:contain; border:1px solid var(--line); border-radius:8px; }
+  .tool-images figure { min-width:0; margin:0; }
+  .tool-images figcaption { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+  .tool-images .preview-unavailable { grid-column:1 / -1; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
+  .chip { display:inline-flex; align-items:center; gap:5px; max-width:100%; padding:2px 8px; border:1px solid var(--line); border-radius:8px; background:var(--base); font-size:12px; }
+  .chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chip button { padding:0 2px; color:var(--muted); }
+  .md > * { margin:0 0 8px; }
+  .md h1 { font-size:18px; margin-top:14px; }
+  .md h2 { font-size:16px; margin-top:12px; }
+  .md h3 { font-size:15px; margin-top:12px; }
+  .md ul, .md ol { padding-left:22px; }
+  .md p, .md li { white-space:pre-wrap; }
+  .md code { background:var(--panel); padding:1px 5px; border-radius:5px; font-size:.92em; }
+  pre { white-space:pre; overflow:auto; background:var(--panel); padding:12px; border:1px solid var(--line); border-radius:8px; margin:0 0 8px; }
+  pre code { background:none; padding:0; }
+  details.tool { margin:6px 0; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+  details.tool summary { cursor:pointer; padding:5px 10px; color:var(--muted); }
+  details.tool[open] summary { color:var(--ink); }
+  details.tool pre { margin:0; border:0; border-top:1px solid var(--line); border-radius:0 0 8px 8px; max-height:260px; }
+  details.tool[data-error=true] summary { color:var(--accent); }
+  .copy { display:inline-flex; align-items:center; gap:4px; flex:none; padding:2px 6px; font-size:12px; color:var(--muted); border-radius:6px; }
+  .copy .ico { width:13px; height:13px; color:inherit; }
+  .copy:hover, .copy[data-done=true] { color:var(--ink); background:var(--hover); }
+  .copy[data-done=true] { color:var(--accent); }
+  details.tool summary { display:flex; align-items:center; gap:6px; list-style:none; }
+  details.tool summary::-webkit-details-marker { display:none; }
+  details.tool summary .ico { width:13px; height:13px; transition:transform .12s; }
+  details.tool[open] > summary .ico:first-child { transform:rotate(90deg); }
+  details.tool .ttl { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  details.tool .ttl b { color:var(--ink); font-weight:600; }
+  details.tool[data-images=true] summary .ttl b { color:var(--accent); }
+  details.tool .preview-action { flex:none; color:var(--accent); }
+  details.tool[open] .preview-expand, details.tool:not([open]) .preview-collapse { display:none; }
+  details.tool summary small { flex:none; }
+  details.tool .copy { opacity:0; }
+  details.tool:hover .copy, details.tool .copy:focus-visible, details.tool .copy[data-done=true] { opacity:1; }
+  details.tool .sec { border-top:1px solid var(--line); }
+  details.tool .lab { padding:4px 10px 0; font-size:11px; color:var(--muted); }
+  details.tool .sec pre { border:0; border-radius:0; max-height:none; margin:0; background:transparent; }
+  details.tool .sec .diff { border-top:0; max-height:none; }
+  .fold[data-open=false] > :first-child { max-height:300px; overflow:hidden; -webkit-mask-image:linear-gradient(#000 80%,transparent); mask-image:linear-gradient(#000 80%,transparent); }
+  .fold[data-open=true] > :first-child { max-height:70vh; overflow:auto; }
+  .fold .more { display:block; width:100%; padding:3px; font-size:12px; color:var(--muted); text-align:center; }
+  .fold .more:hover { color:var(--ink); background:var(--hover); }
+  .code { margin:0 0 8px; border:1px solid var(--line); border-radius:8px; background:var(--panel); overflow:hidden; }
+  .codehead { display:flex; align-items:center; justify-content:space-between; padding:2px 6px 2px 12px; font-size:12px; color:var(--muted); border-bottom:1px solid var(--line); }
+  .code pre { border:0; border-radius:0; margin:0; background:transparent; }
+  .tablewrap { position:relative; }
+  .tablecopy { position:absolute; top:4px; right:4px; opacity:0; background:var(--base); border:1px solid var(--line); }
+  .tablewrap:hover .tablecopy { opacity:1; }
+  article { position:relative; }
+  .reply-footer .replycopy { padding-inline:4px; }
+  .diff { font:12px/1.5 ui-monospace,Consolas,monospace; max-height:260px; overflow:auto; border-top:1px solid var(--line); padding:6px 0; }
+  .diff div { padding:0 10px; white-space:pre-wrap; overflow-wrap:anywhere; }
+  .diff .add { background:rgba(46,160,67,.18); }
+  .diff .del { background:rgba(220,70,60,.18); }
+  .tablewrap { overflow:auto; margin:0 0 10px; border:1px solid var(--line); border-radius:8px; }
+  .md table { border-collapse:collapse; width:100%; font-size:13px; }
+  .md th, .md td { padding:6px 12px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; white-space:normal; overflow-wrap:anywhere; }
+  .md th { background:var(--panel); font-weight:600; white-space:nowrap; }
+  .md tr:last-child td { border-bottom:0; }
+  .md tbody tr:hover { background:var(--panel); }
+  .md blockquote { margin:0 0 8px; padding:2px 12px; border-left:3px solid var(--accent); color:var(--muted); }
+  .md blockquote p { margin:0; }
+  .md hr { border:0; border-top:1px solid var(--line); margin:12px 0; }
+  .md a { color:light-dark(#1557a8,#a4c9ff); text-decoration:underline; text-decoration-thickness:1px; text-underline-offset:3px; overflow-wrap:anywhere; }
+  .md a:hover { text-decoration-thickness:2px; }
+  .md a:focus-visible { outline:2px solid currentColor; outline-offset:2px; border-radius:2px; }
+  .md li.task { list-style:none; margin-left:-18px; }
+  .md li.task input { margin-right:4px; }
+  .md h4, .md h5, .md h6 { font-size:14px; margin-top:10px; }
+  .todos { margin:6px 0; padding:8px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+  .todos div { padding:1px 0; }
+  .todos .done { color:var(--muted); text-decoration:line-through; }
+  .note { margin:6px 0; font-size:12px; color:var(--muted); text-align:center; }
+
+  .perm { margin:8px 0; padding:10px 12px; border:1px solid var(--accent); border-radius:10px; background:var(--soft); }
+  .perm > strong { display:block; margin-bottom:2px; }
+  .perm code { display:block; margin:4px 0; overflow-wrap:anywhere; background:transparent; padding:0; }
+  .perm pre { max-height:180px; margin:6px 0; }
+  .perm .plan { max-height:320px; overflow:auto; padding:8px 12px; margin:6px 0; background:var(--base); border:1px solid var(--line); border-radius:8px; }
+  .perm .q { margin:8px 0; }
+  .perm .q label { display:flex; gap:8px; align-items:flex-start; padding:3px 0; cursor:pointer; }
+  .perm .q input[type=text] { width:100%; padding:5px 8px; border:1px solid var(--line); background:var(--base); margin-top:2px; }
+  .perm .acts { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; }
+  .perm .acts button { border:1px solid var(--line); background:var(--base); padding:5px 12px; }
+  .perm .acts .yes { background:var(--ink); color:var(--base); border:0; }
+
+  form { margin:0 auto; padding:6px 20px 18px; width:min(100%,810px); }
+  #status { min-height:1.3em; font-size:12px; color:var(--muted); }
+  #status[data-error=true] { color:var(--accent); }
+  .composer { position:relative; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:8px; }
+  .composer:focus-within, .composer[data-drop=true] { border-color:var(--accent); }
+  .composer[data-drop=true] { background:var(--soft); }
+  .thumbs { display:flex; flex-wrap:wrap; gap:8px; padding:4px 6px 2px; }
+  .thumb { position:relative; }
+  .thumb img { display:block; max-height:72px; max-width:120px; border-radius:8px; border:1px solid var(--line); }
+  .thumb button { position:absolute; top:-6px; right:-6px; width:18px; height:18px; padding:0; line-height:16px; border-radius:50%; background:var(--ink); color:var(--base); font-size:11px; }
+  .prompt-row { display:flex; align-items:flex-start; gap:8px; }
+  .prompt-row textarea { display:block; flex:1; min-width:0; min-height:56px; max-height:35vh; resize:none; border:0; outline:0; background:transparent; padding:6px 8px; }
+  .bar { display:flex; align-items:center; gap:4px; padding:2px 2px 0; }
+  .bar .spacer { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; padding-right:4px; }
+  .pick { display:inline-flex; align-items:center; gap:3px; color:var(--muted); font-size:13px; padding:4px 8px; max-width:190px; white-space:nowrap; }
+  .pick span { overflow:hidden; text-overflow:ellipsis; }
+  .pick .ico { width:12px; height:12px; }
+  .pick:hover:enabled, .pick[aria-expanded=true] { color:var(--ink); background:var(--hover); }
+  #attach { color:var(--muted); padding:4px 6px; display:inline-flex; }
+  #attach:hover { color:var(--ink); background:var(--hover); }
+  #attach .ico { width:18px; height:18px; }
+  #menu { position:fixed; z-index:30; min-width:190px; max-width:min(320px,92vw); max-height:70vh; overflow:auto; padding:4px; background:var(--base); border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.18); }
+  #menu button { display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:6px 10px; border-radius:8px; }
+  #menu button:hover:enabled, #menu button:focus-visible { background:var(--hover); outline:0; }
+  #menu .l { flex:1; min-width:0; }
+  #menu .l small { display:block; font-size:11px; line-height:1.35; }
+  #menu .ico { width:14px; height:14px; color:var(--accent); }
+  #menu .danger, #menu .danger small { color:var(--accent); }
+  #menu hr { border:0; border-top:1px solid var(--line); margin:4px 2px; }
+  #send, #stop { border-radius:50%; width:30px; height:30px; padding:0; font-weight:700; flex:none; }
+  #send { background:var(--ink); color:var(--base); }
+  #stop { background:var(--accent); color:var(--base); }
+  #pop { position:absolute; left:0; right:0; bottom:calc(100% + 6px); max-height:260px; overflow:auto; padding:4px; background:var(--base); border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.18); z-index:5; }
+  #pop button { display:flex; gap:10px; width:100%; text-align:left; padding:5px 10px; }
+  #pop button[aria-selected=true] { background:var(--soft); }
+  #pop .l { flex:none; font-weight:600; max-width:60%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #pop .h { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12px; align-self:center; }
+
+  #info { position:fixed; inset:0; display:flex; align-items:center; justify-content:center; background:rgba(0,0,0,.35); z-index:10; }
+  #info .panel { width:min(720px,92vw); max-height:82vh; overflow:auto; padding:18px 20px; background:var(--base); border:1px solid var(--line); border-radius:14px; }
+  #info h3 { margin:14px 0 6px; font-size:14px; }
+  #info header { display:flex; align-items:center; justify-content:space-between; }
+  #info header strong { font-size:16px; }
+  #info table { width:100%; border-collapse:collapse; font-size:13px; }
+  #info td { padding:4px 8px 4px 0; border-bottom:1px solid var(--line); }
+  @media(max-width:600px) { body { grid-template-columns:140px minmax(0,1fr); } #messages, form { padding-inline:10px; } article[data-role=user] { margin-left:6%; } .bar .spacer { display:none; } }
+</style>
+<aside>
+  <div class="brand"><strong>Claude Code</strong><button id="reload" type="button" title="重新加载界面">刷新</button><button id="add" type="button" title="选择本机文件夹作为项目">＋ 项目</button></div>
+  <input id="addpath" hidden aria-label="项目目录" list="known" placeholder="无法打开文件夹选择器，请粘贴项目的绝对路径后回车">
+  <datalist id="known"></datalist>
+  <input id="search" type="search" aria-label="搜索会话" placeholder="搜索会话">
+  <div id="tree" aria-label="项目和会话"></div>
+  <div class="foot"><button id="infoBtn" type="button" title="查看 CLAUDE.md、Skills 和 MCP 服务"></button></div>
+</aside>
+<main>
+  <section id="messages" aria-label="对话" aria-live="polite"></section>
+  <button id="jump-latest" type="button" hidden>↓ 最新回复</button>
+  <form>
+    <div id="status" role="status">正在连接…</div>
+    <div class="composer">
+      <div id="pop" hidden role="listbox"></div>
+      <div class="thumbs" id="thumbs" hidden></div>
+      <div class="prompt-row">
+        <textarea id="prompt" rows="2" aria-label="消息" placeholder="给 Claude Code 发消息：/ 调出命令，@ 引用文件，可粘贴或拖入文件"></textarea>
+        <button id="send" type="submit" disabled aria-label="发送">↑</button>
+        <button id="stop" type="button" hidden aria-label="停止">■</button>
+      </div>
+      <input id="files" type="file" multiple hidden>
+      <div class="bar">
+        <button id="attach" type="button" title="添加文件" aria-label="添加文件"></button>
+        <button id="mode" class="pick" type="button" aria-label="权限模式" title="权限模式" aria-haspopup="menu"></button>
+        <button id="model" class="pick" type="button" aria-label="模型" title="模型" aria-haspopup="menu"></button>
+        <button id="effort" class="pick" type="button" aria-label="思考强度" title="思考强度" aria-haspopup="menu"></button>
+        <small class="spacer" id="where"></small>
+      </div>
+    </div>
+  </form>
+</main>
+<dialog id="rewind-review" class="rewind-review" aria-labelledby="rewind-title">
+  <strong id="rewind-title">撤销最近一轮的文件改动</strong>
+  <ul id="rewind-files"></ul>
+  <div class="actions">
+    <button id="rewind-cancel" type="button">取消</button>
+    <button id="rewind-confirm" type="button">确认恢复文件</button>
+  </div>
+</dialog>
+<div id="menu" role="menu" hidden></div>
+<div id="info" hidden><div class="panel"><header><strong>项目信息</strong><button id="infoClose" type="button" aria-label="关闭">✕</button></header><div id="infoBody"></div></div></div>
+<script>
+(() => {
+  const reloaded = window.ccSidebarReloadState;
+  delete window.ccSidebarReloadState;
+  const $ = id => document.getElementById(id);
+  const pending = new Map();
+  let sequence = reloaded?.sequence || 0;
+  let session = null;
+  let sessions = [];
+  let projects = [];
+  let current = '';
+  let busy = false;
+  let connected = false;
+  let supportsOpenLinks = reloaded?.supportsOpenLinks || false;
+  let running = false;
+  let live = [];
+  let livePending = [];
+  let liveStatus = '';
+  let liveContext = 0;
+  let images = [];
+  let attachments = [];
+  let watchId = null;
+  let renaming = '';
+  let renamingProject = '';
+  let names = {};
+  const openTools = new Set();
+  const commandCache = new Map();
+  const fallbackLocal = ['clear', 'model', 'effort', 'rename', 'memory', 'mcp'];
+  const base = path => path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+
+  function post(method, params, id) {
+    window.parent.postMessage({ jsonrpc: '2.0', method, params, ...(id === undefined ? {} : { id }) }, '*');
+  }
+
+  function request(method, params, timeout) {
+    const id = ++sequence;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new Error('Codex 未返回插件请求。'));
+      }, timeout || (method === 'ui/initialize' ? 8000 : 60000));
+      pending.set(id, { resolve, reject, timer });
+      post(method, params, id);
+    });
+  }
+
+  let linkedSession = null;
+  function openLinkedSession() {
+    if (!connected || busy || !linkedSession) return;
+    const id = linkedSession;
+    linkedSession = null;
+    void openSession(id);
+  }
+
+  function queueSessionLink(context) {
+    const relative = context?.['openai/deepLink']?.url;
+    if (typeof relative !== 'string' || !relative.startsWith('/?')) return;
+    const id = new URLSearchParams(relative.slice(2)).get('session');
+    if (!id || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return;
+    linkedSession = id;
+    openLinkedSession();
+  }
+
+  addEventListener('message', event => {
+    if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
+    if (event.data.method === 'ui/notifications/host-context-changed') queueSessionLink(event.data.params);
+    const { id, result, error } = event.data;
+    if (!pending.has(id)) return;
+    const { resolve, reject, timer } = pending.get(id);
+    clearTimeout(timer);
+    pending.delete(id);
+    if (error) reject(new Error(error.message));
+    else resolve(result);
+  });
+
+  async function call(name, args = {}) {
+    const result = await request('tools/call', { name, arguments: args }, name === 'pick_folder' ? 620000 : 0);
+    if (result.isError) throw new Error(result.content?.[0]?.text || '调用失败。');
+    return result.structuredContent;
+  }
+
+  function fail(error) {
+    $('status').dataset.error = 'true';
+    $('status').textContent = error.message;
+  }
+
+  function tell(text) {
+    $('status').dataset.error = 'false';
+    $('status').textContent = text;
+  }
+
+  function turnSpinner() {
+    const spinner = document.createElement('span');
+    spinner.className = 'turn-spinner';
+    spinner.setAttribute('aria-hidden', 'true');
+    return spinner;
+  }
+
+  $('reload').onclick = () => {
+    if (running || busy) {
+      fail(new Error('请等当前 Claude Code 操作结束后再刷新界面。'));
+      return;
+    }
+    void perform(async () => {
+      const { html } = await call('read_interface');
+      window.ccSidebarReloadState = {
+        sequence,
+        supportsOpenLinks,
+        id: session?.id,
+        current,
+        draft: $('prompt').value,
+        mode: $('mode').value,
+        model: $('model').value,
+        effort: $('effort').value,
+      };
+      setTimeout(() => {
+        document.open();
+        document.write(html);
+        document.close();
+      }, 0);
+    });
+  };
+
+  // ---------- 图标、弹出菜单、下拉选择 ----------
+  const paths = {
+    clip: '<path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/>',
+    file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    dots: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+    chevron: '<path d="M6 9l6 6 6-6"/>',
+    copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
+    right: '<path d="M9 6l6 6-6 6"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
+  };
+  function icon(name) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('class', 'ico');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.innerHTML = paths[name];
+    return svg;
+  }
+
+  let menuAnchor = null;
+  let menuOnClose = null;
+
+  function closeMenu() {
+    $('menu').hidden = true;
+    menuAnchor?.removeAttribute('aria-expanded');
+    menuAnchor = null;
+    menuOnClose?.();
+    menuOnClose = null;
+  }
+
+  // items: { label, hint, checked, danger, disabled, confirm, run } 或 '-' 分隔线。
+  // anchor 为按钮时贴着按钮弹出；为坐标 {x, y} 时（右键）贴着鼠标。
+  function openMenu(anchor, items, onClose) {
+    closeMenu();
+    const menu = $('menu');
+    const isButton = anchor instanceof Element;
+    menu.replaceChildren(...items.map(item => {
+      if (item === '-') return document.createElement('hr');
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('role', 'menuitem');
+      button.disabled = Boolean(item.disabled);
+      if (item.danger) button.className = 'danger';
+      const text = document.createElement('span');
+      text.className = 'l';
+      text.append(item.label);
+      if (item.hint) text.append(Object.assign(document.createElement('small'), { className: 'muted', textContent: item.hint }));
+      button.append(text);
+      if (item.checked) button.append(icon('check'));
+      button.onclick = event => {
+        event.stopPropagation();
+        if (item.confirm && !item.armed) {
+          item.armed = true;
+          text.firstChild.textContent = item.confirm;
+          return;
+        }
+        closeMenu();
+        item.run?.();
+      };
+      return button;
+    }));
+    menu.hidden = false;
+    if (isButton) {
+      menuAnchor = anchor;
+      anchor.setAttribute('aria-expanded', 'true');
+    }
+    menuOnClose = onClose || null;
+    const rect = isButton ? anchor.getBoundingClientRect() : { left: anchor.x, right: anchor.x, top: anchor.y, bottom: anchor.y };
+    const gap = isButton ? 4 : 0;
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+    const below = rect.bottom + gap + height <= innerHeight - 6 && (!isButton || rect.top < innerHeight / 2);
+    menu.style.left = Math.max(6, Math.min(rect.left, innerWidth - width - 6)) + 'px';
+    menu.style.top = (below ? rect.bottom + gap : Math.max(6, rect.top - height - gap)) + 'px';
+    menu.querySelector('button:enabled')?.focus({ preventScroll: true });
+  }
+
+  document.addEventListener('mousedown', event => {
+    if (!$('menu').hidden && !$('menu').contains(event.target)) closeMenu();
+  }, true);
+  addEventListener('blur', closeMenu);
+  addEventListener('resize', closeMenu);
+  document.addEventListener('keydown', event => {
+    if ($('menu').hidden) return;
+    if (event.key === 'Escape') { event.preventDefault(); closeMenu(); return; }
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    const buttons = [...$('menu').querySelectorAll('button:enabled')];
+    const at = buttons.indexOf(document.activeElement);
+    buttons[(at + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus();
+  });
+
+  // 与对话框同风格的下拉选择：保留 value / disabled / onchange，原来依赖 <select> 的代码不用改。
+  function picker(id, options, labelOf) {
+    const button = $(id);
+    const text = document.createElement('span');
+    button.append(text, icon('chevron'));
+    let value = options[0].value;
+    const paint = () => {
+      const option = options.find(item => item.value === value);
+      text.textContent = labelOf ? labelOf(value, option) : option.short || option.label;
+    };
+    Object.defineProperty(button, 'value', {
+      get: () => value,
+      set: next => { value = options.some(option => option.value === next) ? next : options[0].value; paint(); },
+    });
+    button.repaint = paint;
+    button.onclick = () => {
+      if (menuAnchor === button) return closeMenu();
+      openMenu(button, options.map(option => ({
+        ...option,
+        label: option.label,
+        run: () => { value = option.value; paint(); button.onchange?.(); },
+        checked: option.value === value,
+      })));
+    };
+    paint();
+  }
+
+  const prettyModel = id => {
+    const match = /^claude-([a-z]+)-(\d+)-(\d+)/.exec(id || '');
+    return match ? match[1][0].toUpperCase() + match[1].slice(1) + ' ' + match[2] + '.' + match[3] : id || '';
+  };
+
+  picker('mode', [
+    { value: 'manual', label: '每次询问', hint: '每个操作都先征求你的同意' },
+    { value: 'plan', label: '计划模式', hint: '只读，先给出计划再动手' },
+    { value: 'acceptEdits', label: '自动接受编辑', hint: '改文件不再询问，其他操作仍会询问' },
+    { value: 'auto', label: '自动判断', hint: '由模型判断哪些操作需要询问' },
+    { value: 'dontAsk', label: '仅允许已授权', hint: '未授权的操作直接拒绝' },
+    { value: 'bypassPermissions', label: '完全放行', hint: '不经询问执行任何操作，有风险', danger: true },
+  ]);
+  picker('model', [
+    { value: '', label: '默认模型', hint: '使用 Claude Code 的当前设置' },
+    { value: 'sonnet', label: 'Sonnet 5.5' },
+    { value: 'opus', label: 'Opus 5.5' },
+    { value: 'haiku', label: 'Haiku 5.5' },
+  ], (value, option) => value ? option.label : (session?.resolved ? '默认 · ' + prettyModel(session.resolved) : option.label));
+  picker('effort', [
+    { value: '', label: '默认强度' },
+    { value: 'low', label: '思考：低' },
+    { value: 'medium', label: '思考：中' },
+    { value: 'high', label: '思考：高' },
+    { value: 'xhigh', label: '思考：超高' },
+    { value: 'max', label: '思考：最高' },
+  ]);
+  $('attach').append(icon('clip'));
+  $('infoBtn').replaceChildren(icon('info'), Object.assign(document.createElement('span'), { textContent: '项目信息（记忆 / MCP）' }));
+  $('infoBtn').style.cssText = 'display:flex;align-items:center;gap:6px';
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const area = Object.assign(document.createElement('textarea'), { value: text });
+      area.style.cssText = 'position:fixed;opacity:0';
+      document.body.append(area);
+      area.select();
+      const ok = document.execCommand('copy');
+      area.remove();
+      if (!ok) throw new Error('无法写入剪贴板。');
+    }
+  }
+
+  // 复制按钮：点击后短暂变成「已复制」。getText 在点击时才取值，保证拿到完整内容。
+  function copyButton(getText, title = '复制') {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'copy';
+    button.title = title;
+    button.setAttribute('aria-label', title);
+    button.append(icon('copy'));
+    button.onclick = async event => {
+      event.preventDefault();
+      event.stopPropagation();
+      try {
+        await copyText(getText());
+        button.replaceChildren(icon('check'), document.createTextNode('已复制'));
+        button.dataset.done = 'true';
+        setTimeout(() => { button.replaceChildren(icon('copy')); delete button.dataset.done; }, 1500);
+      } catch (error) {
+        fail(error);
+      }
+    };
+    return button;
+  }
+
+  // 超过一定行数的内容默认折叠，底部按钮展开查看全部。
+  function collapsible(element, text, lines = 14) {
+    if (text.split('\n').length <= lines) return element;
+    const box = document.createElement('div');
+    box.className = 'fold';
+    box.dataset.open = 'false';
+    const toggle = Object.assign(document.createElement('button'), { type: 'button', className: 'more' });
+    const paint = () => { toggle.textContent = box.dataset.open === 'true' ? '收起' : '展开全部（' + text.split('\n').length + ' 行）'; };
+    toggle.onclick = () => { box.dataset.open = box.dataset.open === 'true' ? 'false' : 'true'; paint(); };
+    paint();
+    box.append(element, toggle);
+    return box;
+  }
+
+  function codeBlock(text, language = '') {
+    const wrap = document.createElement('div');
+    wrap.className = 'code';
+    const head = document.createElement('div');
+    head.className = 'codehead';
+    head.append(Object.assign(document.createElement('span'), { textContent: language.trim() || '代码' }), copyButton(() => text, '复制代码'));
+    const pre = document.createElement('pre');
+    pre.append(Object.assign(document.createElement('code'), { textContent: text }));
+    wrap.append(head, collapsible(pre, text));
+    return wrap;
+  }
+
+  // ---------- 渲染：Markdown（只用 DOM 构造，不注入 HTML） ----------
+  function webLink(text, href) {
+    let url;
+    try { url = new URL(href); } catch { return null; }
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+    const link = Object.assign(document.createElement('a'), {
+      textContent: text, href: url.href, target: '_blank', rel: 'noopener noreferrer', title: href,
+    });
+    link.onclick = event => {
+      if (!supportsOpenLinks || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      void request('ui/open-link', { url: url.href }, 8000).then(result => {
+        if (result?.isError) fail(new Error('Codex 没有打开此链接。可右键复制链接地址。'));
+      }).catch(fail);
+    };
+    return link;
+  }
+
+  const markdownLink = /^\[([^\]\n]+)\]\((?:<(https?:\/\/[^<>\n]+)>|(https?:\/\/(?:[^\s()<>]|\([^()\n]*\))+))(?:[ \t]+"[^"\n]*")?\)$/i;
+
+  function splitBareUrl(text) {
+    let href = text.replace(/[.,;:!?，。；：！？、]+$/u, '');
+    while (href.endsWith(')') && href.split(')').length > href.split('(').length) href = href.slice(0, -1);
+    return [href, text.slice(href.length)];
+  }
+
+  function inline(parent, text) {
+    text.split(/(\x60[^\x60]+\x60|\*\*[^*]+\*\*|~~[^~]+~~|(?<![*\w])\*[^*\s][^*]*\*(?!\w)|\[[^\]\n]+\]\((?:<[^<>\n]+>|(?:[^\s()<>]|\([^()\n]*\))+)(?:[ \t]+"[^"\n]*")?\)|<https?:\/\/[^<>\s]+>|https?:\/\/[^\s<>"\x60\\\[\]{}，。；：！？、]+)/i).forEach(part => {
+      if (!part) return;
+      let node;
+      let link;
+      if (part.startsWith('`') && part.length > 2) {
+        node = document.createElement('code');
+        node.textContent = part.slice(1, -1);
+      } else if (part.startsWith('**') && part.length > 4) {
+        node = document.createElement('strong');
+        inline(node, part.slice(2, -2));
+      } else if (part.startsWith('~~') && part.length > 4) {
+        node = document.createElement('del');
+        node.textContent = part.slice(2, -2);
+      } else if (part.startsWith('*') && part.length > 2) {
+        node = document.createElement('em');
+        inline(node, part.slice(1, -1));
+      } else if ((link = markdownLink.exec(part))) {
+        node = webLink(link[1], link[2] || link[3]);
+      } else if (/^<https?:\/\//i.test(part)) {
+        node = webLink(part.slice(1, -1), part.slice(1, -1));
+      } else if (/^https?:\/\//i.test(part)) {
+        const [href, tail] = splitBareUrl(part);
+        const bare = webLink(href, href);
+        if (bare) {
+          parent.append(bare);
+          if (tail) parent.append(document.createTextNode(tail));
+          return;
+        }
+      } else {
+        node = document.createTextNode(part);
+      }
+      parent.append(node || document.createTextNode(part));
+    });
+  }
+
+  const tableCells = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'));
+  const isDivider = line => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line) && line.includes('-');
+
+  function renderTable(head, divider, rows) {
+    const wrap = document.createElement('div');
+    wrap.className = 'tablewrap';
+    const table = document.createElement('table');
+    const align = tableCells(divider).map(cell => (cell.startsWith(':') && cell.endsWith(':') ? 'center' : cell.endsWith(':') ? 'right' : ''));
+    const fill = (row, cells, tag) => cells.forEach((cell, index) => {
+      const element = document.createElement(tag);
+      if (align[index]) element.style.textAlign = align[index];
+      inline(element, cell);
+      row.append(element);
+    });
+    fill(table.createTHead().insertRow(), tableCells(head), 'th');
+    const body = table.createTBody();
+    for (const row of rows) fill(body.insertRow(), tableCells(row), 'td');
+    const source = [head, divider, ...rows].join('\n');
+    wrap.append(table, Object.assign(copyButton(() => source, '复制表格'), { className: 'copy tablecopy' }));
+    return wrap;
+  }
+
+  function renderText(text) {
+    const root = document.createElement('div');
+    root.className = 'md';
+    let paragraph = [];
+    let list = null;
+    let quote = null;
+    let fence = '';
+    const flush = () => {
+      if (paragraph.length) {
+        const element = document.createElement('p');
+        inline(element, paragraph.join('\n'));
+        (quote || root).append(element);
+      }
+      paragraph = [];
+    };
+    text.split(/^```([^\n]*)\n([\s\S]*?)^```[ \t]*$/m).forEach((chunk, index) => {
+      if (index % 3 === 1) { fence = chunk; return; }
+      if (index % 3 === 2) { root.append(codeBlock(chunk.replace(/\n$/, ''), fence)); return; }
+      const lines = chunk.split('\n');
+      for (let at = 0; at < lines.length; at++) {
+        const line = lines[at];
+        if (line.includes('|') && at + 1 < lines.length && isDivider(lines[at + 1]) && tableCells(line).length > 1) {
+          flush();
+          list = quote = null;
+          const rows = [];
+          let end = at + 2;
+          while (end < lines.length && lines[end].trim() && lines[end].includes('|')) rows.push(lines[end++]);
+          root.append(renderTable(line, lines[at + 1], rows));
+          at = end - 1;
+          continue;
+        }
+        const heading = /^(#{1,6})\s+(.*)/.exec(line);
+        const item = /^\s*(?:[-*+]|\d+\.)\s+(.*)/.exec(line);
+        const quoted = /^>\s?(.*)/.exec(line);
+        if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line) && !item) {
+          flush();
+          list = quote = null;
+          root.append(document.createElement('hr'));
+          continue;
+        }
+        if (quoted) {
+          flush();
+          list = null;
+          if (!quote) { quote = document.createElement('blockquote'); root.append(quote); }
+          paragraph.push(quoted[1]);
+          continue;
+        }
+        if (quote) { flush(); quote = null; }
+        if (item) {
+          flush();
+          const ordered = /^\s*\d+\./.test(line);
+          if (!list || list.tagName !== (ordered ? 'OL' : 'UL')) {
+            list = document.createElement(ordered ? 'ol' : 'ul');
+            root.append(list);
+          }
+          const li = document.createElement('li');
+          const task = /^\[([ xX])\]\s+(.*)/.exec(item[1]);
+          if (task) {
+            li.className = 'task';
+            li.append(Object.assign(document.createElement('input'), { type: 'checkbox', disabled: true, checked: task[1] !== ' ' }));
+            inline(li, ' ' + task[2]);
+          } else {
+            inline(li, item[1]);
+          }
+          list.append(li);
+          continue;
+        }
+        list = null;
+        if (heading) {
+          flush();
+          const element = document.createElement('h' + heading[1].length);
+          inline(element, heading[2]);
+          root.append(element);
+        } else if (!line.trim()) {
+          flush();
+        } else {
+          paragraph.push(line);
+        }
+      }
+      flush();
+      list = quote = null;
+    });
+    return root;
+  }
+
+  const previewRequests = new Map();
+  function getToolPreview(id, image) {
+    const key = id + '/' + image;
+    if (!previewRequests.has(key)) {
+      if (previewRequests.size >= 6) previewRequests.delete(previewRequests.keys().next().value);
+      const request = call('read_tool_image', { id, image }).catch(error => {
+        previewRequests.delete(key);
+        throw error;
+      });
+      previewRequests.set(key, request);
+    }
+    return previewRequests.get(key);
+  }
+
+  function renderItems(items) {
+    const imageTools = items.filter(item => item.imageCount);
+    const firstImageTool = imageTools[0];
+    return items.filter(item => !item.imageCount || item === firstImageTool).map(item => {
+      if (item.type === 'text') return renderText(item.text);
+      if (item.type === 'note') return Object.assign(document.createElement('div'), { className: 'note', textContent: item.text });
+      if (item.todos) {
+        const box = document.createElement('div');
+        box.className = 'todos';
+        box.append(...item.todos.map(todo => Object.assign(document.createElement('div'), {
+          className: todo.status === 'completed' ? 'done' : '',
+          textContent: (todo.status === 'completed' ? '☑ ' : todo.status === 'in_progress' ? '◐ ' : '☐ ') + todo.content,
+        })));
+        return box;
+      }
+      const details = document.createElement('details');
+      details.className = 'tool';
+      details.dataset.error = String(Boolean(item.isError));
+      if (item.imageCount) details.dataset.images = 'true';
+      details.open = openTools.has(item.id);
+      let loadPreviews;
+      details.ontoggle = () => {
+        if (details.open) {
+          openTools.add(item.id);
+          loadPreviews?.();
+        } else openTools.delete(item.id);
+      };
+      const summary = document.createElement('summary');
+      const title = Object.assign(document.createElement('span'), { className: 'ttl' });
+      const imageCount = item.imageCount ? imageTools.reduce((count, tool) => count + tool.imageCount, 0) : 0;
+      const label = imageCount ? '已查看 ' + imageCount + ' 张图像' : item.name;
+      const detail = imageCount && imageTools.length > 1 ? '' : item.detail;
+      title.append(Object.assign(document.createElement('b'), { textContent: label }), Object.assign(document.createElement('span'), { className: 'dt', textContent: detail ? ' ' + detail : '' }));
+      const state = item.isError ? '失败' : !item.imageCount && item.result !== undefined ? '完成' : '';
+      summary.append(icon('right'), title, ...(state ? [Object.assign(document.createElement('small'), { textContent: state })] : []));
+      if (item.imageCount) {
+        const action = Object.assign(document.createElement('small'), { className: 'preview-action' });
+        action.append(
+          Object.assign(document.createElement('span'), { className: 'preview-expand', textContent: '展开预览' }),
+          Object.assign(document.createElement('span'), { className: 'preview-collapse', textContent: '折叠预览' }),
+        );
+        summary.append(action);
+      }
+      const full = (imageCount ? imageTools : [item]).flatMap(tool => [
+        tool.name + (tool.detail ? ' ' + tool.detail : ''),
+        tool.input && tool.input !== tool.detail ? tool.input : '',
+        tool.content ?? '',
+        tool.diff ? '- ' + String(tool.diff.old).split('\n').join('\n- ') + '\n+ ' + String(tool.diff.new).split('\n').join('\n+ ') : '',
+        tool.result && !tool.hideResult ? tool.result : '',
+      ]).filter(Boolean).join('\n\n');
+      summary.append(copyButton(() => full, '复制完整内容'));
+      details.append(summary);
+      if (item.imageCount) {
+        const previews = Object.assign(document.createElement('div'), { className: 'tool-images' });
+        const entries = imageTools.flatMap(tool => (tool.images || []).map(image => ({ image, label: tool.detail ? base(tool.detail) : '' })));
+        const unavailable = imageTools.reduce((count, tool) => count + (tool.images ? tool.imageCount - tool.images.length : 0), 0);
+        const id = session?.id;
+        let requested = false;
+        loadPreviews = () => {
+          if (requested || !id || !entries.length) return;
+          requested = true;
+          previews.prepend(...entries.map(({ image, label }, index) => {
+            const figure = document.createElement('figure');
+            const frame = Object.assign(document.createElement('div'), { textContent: '正在加载图像…' });
+            figure.append(frame);
+            if (label) figure.append(Object.assign(document.createElement('figcaption'), { textContent: label }));
+            void getToolPreview(id, image).then(({ mediaType, data }) => {
+              const img = Object.assign(document.createElement('img'), {
+                src: 'data:' + mediaType + ';base64,' + data,
+                alt: label || 'Claude Code 查看过的图像 ' + (index + 1),
+              });
+              img.onerror = () => { frame.textContent = '图像无法预览'; };
+              frame.replaceChildren(img);
+            }).catch(() => { frame.textContent = '图像预览加载失败'; });
+            return figure;
+          }));
+        };
+        if (unavailable > 0) {
+          previews.append(Object.assign(document.createElement('small'), { className: 'preview-unavailable', textContent: unavailable + ' 张图像无法预览' }));
+        }
+        details.append(previews);
+        if (details.open) loadPreviews();
+      }
+      const section = (label, element, text) => {
+        const box = document.createElement('div');
+        box.className = 'sec';
+        box.append(Object.assign(document.createElement('div'), { className: 'lab', textContent: label }), collapsible(element, text, 18));
+        details.append(box);
+      };
+      const pre = text => Object.assign(document.createElement('pre'), { textContent: text });
+      if (item.input && item.input !== item.detail) section('参数', pre(item.input), item.input);
+      if (item.diff) {
+        const box = document.createElement('div');
+        box.className = 'diff';
+        for (const [sign, text] of [['-', item.diff.old], ['+', item.diff.new]]) {
+          for (const line of String(text ?? '').split('\n')) box.append(Object.assign(document.createElement('div'), { className: sign === '-' ? 'del' : 'add', textContent: sign + ' ' + line }));
+        }
+        section('修改', box, String(item.diff.old) + '\n' + String(item.diff.new));
+      }
+      if (item.content !== undefined) section('写入内容', pre(item.content), item.content);
+      if (item.result !== undefined && !item.hideResult && (!item.imageCount || item.result)) section(item.isError ? '错误' : '输出', pre(item.result || '（无输出）'), item.result || '');
+      return details;
+    });
+  }
+
+  const money = value => '$' + (value >= 0.1 ? value.toFixed(2) : value >= 0.01 ? value.toFixed(3) : value.toFixed(4));
+  const tokens = count => count >= 1e6 ? (count / 1e6).toFixed(1) + 'M' : count >= 1000 ? Math.round(count / 1000) + 'k' : String(count);
+
+  function chip(name, onRemove) {
+    const item = document.createElement('div');
+    item.className = 'chip';
+    item.append(icon('file'), Object.assign(document.createElement('span'), { textContent: name, title: name }));
+    if (onRemove) item.append(Object.assign(document.createElement('button'), { type: 'button', textContent: '✕', title: '移除', onclick: onRemove }));
+    return item;
+  }
+
+  function renderArticle(message) {
+    const article = document.createElement('article');
+    article.dataset.role = message.role;
+    if (message.error) article.dataset.error = 'true';
+    const label = document.createElement('strong');
+    label.textContent = 'Claude Code';
+    article.append(label);
+    if (message.role === 'user') {
+      if (message.images?.length) {
+        const shots = document.createElement('div');
+        shots.className = 'shots';
+        shots.append(...message.images.map(image => Object.assign(document.createElement('img'), { src: 'data:' + image.media_type + ';base64,' + image.data, alt: '' })));
+        article.append(shots);
+      }
+      if (message.files?.length) {
+        const chips = document.createElement('div');
+        chips.className = 'chips';
+        chips.append(...message.files.map(file => chip(file.name)));
+        article.append(chips);
+      }
+      if (message.text) article.append(Object.assign(document.createElement('div'), { textContent: message.text, style: 'white-space:pre-wrap' }));
+    } else if (message.items?.length) {
+      article.append(...renderItems(message.items), ...(message.note ? [renderText(message.note)] : []));
+    } else {
+      article.append(renderText(message.text));
+    }
+    const footer = Object.assign(document.createElement('footer'), { className: 'reply-footer' });
+    if (message.role !== 'user') {
+      const plain = message.items?.length ? [...message.items.filter(item => item.type === 'text').map(item => item.text), message.note].filter(Boolean).join('\n\n') : message.text || '';
+      if (plain) footer.append(Object.assign(copyButton(() => plain, '复制整条消息'), { className: 'copy replycopy' }));
+      if (message === session?.messages.at(-1) && message.rewind?.files.length && !running) {
+        const id = session.id;
+        if (message.rewind.applied) footer.append(Object.assign(document.createElement('span'), { className: 'meta', textContent: '文件改动已撤销' }));
+        else footer.append(Object.assign(document.createElement('button'), {
+          type: 'button',
+          className: 'copy',
+          textContent: '撤销文件改动',
+          onclick: () => void reviewRewind(id, message.rewind.checkpoint),
+        }));
+      }
+    }
+    if (message.meta) footer.append(Object.assign(document.createElement('span'), { className: 'meta', textContent: '用时 ' + (message.meta.ms / 1000).toFixed(1) + 's' + (message.meta.cost > 0 ? ' · ' + money(message.meta.cost) : '') }));
+    if (footer.childElementCount) article.append(footer);
+    return article;
+  }
+
+  async function reviewRewind(id, checkpoint) {
+    await perform(async () => {
+      const { files } = await call('rewind_last_turn', { id, checkpoint });
+      if (session?.id !== id) return;
+      const dialog = $('rewind-review');
+      $('rewind-files').replaceChildren(...files.map(file => Object.assign(document.createElement('li'), { textContent: file })));
+      $('rewind-cancel').onclick = () => dialog.close();
+      $('rewind-confirm').onclick = () => {
+        dialog.close();
+        void perform(async () => {
+          await call('rewind_last_turn', { id, checkpoint, confirm: true });
+          if (session?.id === id) session = (await call('read_session', { id })).session;
+          render();
+          tell('本轮文件改动已撤销');
+        });
+      };
+      dialog.showModal();
+    });
+  }
+
+  const messageList = $('messages');
+  const jumpLatest = $('jump-latest');
+  function updateJumpLatest() {
+    jumpLatest.hidden = messageList.scrollHeight - messageList.clientHeight - messageList.scrollTop < 120;
+  }
+  messageList.addEventListener('scroll', updateJumpLatest, { passive: true });
+  jumpLatest.onclick = () => { messageList.scrollTop = messageList.scrollHeight; };
+  new ResizeObserver(([entry]) => {
+    document.querySelector('main').style.setProperty('--composer-height', entry.target.offsetHeight + 'px');
+    updateJumpLatest();
+  }).observe(document.querySelector('main > form'));
+
+  // ---------- 渲染：审批 / 提问 / 计划卡片 ----------
+  function answer(card, request, payload) {
+    const buttons = card.querySelectorAll('button');
+    buttons.forEach(item => { item.disabled = true; });
+    call('answer_permission', { id: session.id, request: request.id, ...payload }).catch(error => {
+      buttons.forEach(item => { item.disabled = false; });
+      fail(error);
+    });
+  }
+
+  function actions(card, request, choices) {
+    const acts = document.createElement('div');
+    acts.className = 'acts';
+    for (const [text, handler, className] of choices) acts.append(Object.assign(document.createElement('button'), { type: 'button', textContent: text, className: className || '', onclick: handler }));
+    card.append(acts);
+  }
+
+  function renderPermission(request) {
+    const card = document.createElement('div');
+    card.className = 'perm';
+    const title = document.createElement('strong');
+    card.append(title);
+    if (request.kind === 'question') {
+      title.textContent = 'Claude Code 想问你';
+      const fields = request.questions.map((question, index) => {
+        const box = document.createElement('div');
+        box.className = 'q';
+        box.append(Object.assign(document.createElement('strong'), { textContent: (question.header ? '【' + question.header + '】' : '') + question.question }));
+        const inputs = question.options.map(option => {
+          const label = document.createElement('label');
+          const input = Object.assign(document.createElement('input'), { type: question.multiSelect ? 'checkbox' : 'radio', name: 'q' + index, value: option.label });
+          const text = document.createElement('span');
+          text.append(option.label);
+          if (option.description) text.append(Object.assign(document.createElement('small'), { textContent: '  ' + option.description }));
+          label.append(input, text);
+          box.append(label);
+          return input;
+        });
+        const other = Object.assign(document.createElement('input'), { type: 'text', placeholder: '其他（自行输入）' });
+        box.append(other);
+        card.append(box);
+        return { question, inputs, other };
+      });
+      actions(card, request, [
+        ['提交回答', () => {
+          const answers = {};
+          for (const { question, inputs, other } of fields) {
+            const picked = inputs.filter(input => input.checked).map(input => input.value);
+            if (other.value.trim()) picked.push(other.value.trim());
+            if (!picked.length) return fail(new Error('请回答所有问题：' + question.question));
+            answers[question.question] = question.multiSelect ? picked : picked.join(', ');
+          }
+          answer(card, request, { allow: true, answers });
+        }, 'yes'],
+        ['跳过', () => answer(card, request, { allow: false })],
+      ]);
+      return card;
+    }
+    if (request.kind === 'plan') {
+      title.textContent = 'Claude Code 提交了一份计划，等你确认';
+      const plan = document.createElement('div');
+      plan.className = 'plan';
+      plan.append(renderText(request.plan || '（空计划）'));
+      card.append(plan);
+      actions(card, request, [
+        ['批准并开始', () => answer(card, request, { allow: true }), 'yes'],
+        ['继续修改计划', () => answer(card, request, { allow: false })],
+      ]);
+      return card;
+    }
+    title.textContent = 'Claude Code 想使用 ' + request.tool;
+    if (request.detail) card.append(Object.assign(document.createElement('code'), { textContent: request.detail }));
+    if (request.input && request.input !== '{}') {
+      const more = document.createElement('details');
+      more.append(Object.assign(document.createElement('summary'), { textContent: '查看完整参数' }), Object.assign(document.createElement('pre'), { textContent: request.input }));
+      card.append(more);
+    }
+    actions(card, request, [
+      ['允许', () => answer(card, request, { allow: true }), 'yes'],
+      ...(request.canAlways ? [['本会话都允许', () => answer(card, request, { allow: true, always: true })]] : []),
+      ['拒绝', () => answer(card, request, { allow: false })],
+    ]);
+    return card;
+  }
+
+  function renderLive() {
+    let node = $('live');
+    if (!running) return node?.remove();
+    const box = $('messages');
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    if (!node) {
+      node = document.createElement('article');
+      node.id = 'live';
+      node.dataset.role = 'assistant';
+      box.append(node);
+    }
+    const label = document.createElement('strong');
+    label.textContent = 'Claude Code';
+    const wait = document.createElement('div');
+    wait.className = 'turn-progress';
+    const status = livePending.length ? '等待你的确认' : liveStatus || (live.length ? '回复中…' : '思考中…');
+    if (!livePending.length) wait.append(turnSpinner());
+    wait.append(status);
+    // 正在填写的提问卡片不能被重绘打断，只在内容变化时更新。
+    const signature = JSON.stringify([live, livePending, liveStatus]);
+    if (node.dataset.sig === signature) return;
+    node.dataset.sig = signature;
+    node.replaceChildren(label, ...renderItems(live.filter(item => !livePending.some(request => request.toolUseId && request.toolUseId === item.id))), ...livePending.map(renderPermission), wait);
+    if (nearBottom) box.scrollTop = box.scrollHeight;
+  }
+
+  function renderEmpty() {
+    const empty = document.createElement('div');
+    empty.id = 'empty';
+    const heading = document.createElement('h2');
+    const detail = document.createElement('p');
+    detail.className = 'muted';
+    if (!current) {
+      heading.textContent = '先选一个项目';
+      detail.textContent = '点左上角「＋ 项目」选择本机文件夹，再在项目旁点 ＋ 新建会话。';
+      empty.append(heading, detail);
+      return empty;
+    }
+    heading.textContent = '在 ' + label(current) + ' 里做点什么？';
+    detail.textContent = current;
+    empty.append(heading, detail);
+    for (const [label, text] of [
+      ['了解项目', '请概览这个项目的结构，并告诉我从哪些文件入手。'],
+      ['审查改动', '请检查当前 Git 改动，列出可能的问题。'],
+      ['制定计划', '我想修改这个项目。请先问我想达成什么目标，再帮我制定计划。'],
+    ]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.onclick = () => { $('prompt').value = text; $('prompt').focus(); };
+      empty.append(button);
+    }
+    return empty;
+  }
+
+  function render() {
+    $('messages').replaceChildren(...(session ? session.messages.map(renderArticle) : [renderEmpty()]));
+    $('messages').scrollTop = $('messages').scrollHeight;
+    if (session) {
+      $('mode').value = session.mode || 'manual';
+      $('model').value = session.model || '';
+      $('effort').value = session.effort || '';
+    }
+    renderLive();
+    renderTree();
+    updateControls();
+  }
+
+  function usageText() {
+    const usage = session?.usage;
+    const context = running && liveContext ? liveContext : usage?.context;
+    const parts = [];
+    if (context) parts.push('上下文 ' + tokens(context) + (usage?.window ? '/' + tokens(usage.window) + '（' + Math.round(context / usage.window * 100) + '%）' : ''));
+    if (usage?.cost > 0) parts.push(money(usage.cost));
+    return parts.join(' · ');
+  }
+
+  function updateControls() {
+    $('send').disabled = busy || !connected || (!session && !current);
+    $('send').hidden = running;
+    $('stop').hidden = !running;
+    $('mode').disabled = $('model').disabled = $('effort').disabled = running;
+    $('model').repaint();
+    const where = [label(session?.project || current || ''), usageText()].filter(Boolean).join(' · ');
+    $('where').textContent = where;
+    $('where').title = (session?.project || current || '') + (usageText() ? '\n' + usageText() : '');
+  }
+
+  // ---------- 渲染：按项目分组的会话树 ----------
+  function ago(time) {
+    const minutes = Math.floor((Date.now() - time) / 60000);
+    if (minutes < 1) return '刚刚';
+    if (minutes < 60) return minutes + ' 分钟';
+    if (minutes < 1440) return Math.floor(minutes / 60) + ' 小时';
+    return Math.floor(minutes / 1440) + ' 天';
+  }
+
+  function action(text, title, className = 'act') {
+    return Object.assign(document.createElement('button'), { className, type: 'button', textContent: text, title });
+  }
+
+  async function commitRename(id, value) {
+    if (renaming !== id) return;
+    renaming = '';
+    const title = value.trim();
+    const old = sessions.find(item => item.id === id)?.title;
+    renderTree();
+    if (!title || title === old) return;
+    try {
+      await call('rename_session', { id, title });
+      if (session?.id === id) session.title = title;
+      await refresh();
+      tell('已重命名为：' + title);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  const label = project => names[project] || base(project);
+
+  function renameProject(project) {
+    renamingProject = project;
+    renderTree();
+  }
+
+  async function commitProjectName(project, value) {
+    if (renamingProject !== project) return;
+    renamingProject = '';
+    await perform(async () => {
+      await call('rename_project', { project, name: value.trim() === base(project) ? '' : value });
+      await refresh();
+    });
+    renderTree();
+  }
+
+  function removeProject(project) {
+    return perform(async () => {
+      await call('remove_project', { project });
+      if (current === project) current = '';
+      await refresh();
+      render();
+    });
+  }
+
+  function projectMenu(project, hasSessions) {
+    return [
+      { label: '新建会话', run: () => startNew(project) },
+      { label: '重命名', hint: '只改显示名称，不改文件夹', run: () => renameProject(project) },
+      { label: '复制路径', run: () => copyText(project).then(() => tell('已复制：' + project), fail) },
+      { label: '在文件资源管理器中打开', run: () => perform(() => call('open_folder', { project })) },
+      '-',
+      { label: '移除项目', hint: hasSessions ? '请先删除该项目下的会话' : '', danger: true, disabled: hasSessions, confirm: '再点一次确认移除', run: () => removeProject(project) },
+    ];
+  }
+
+  function sessionMenu(item) {
+    const live = item.running || (item.id === session?.id && running);
+    return [
+      ...(live ? [{ label: '停止回复', run: () => call('stop_message', { id: item.id }).catch(fail) }, '-'] : []),
+      { label: '重命名', hint: live ? '回复进行中，暂不可用' : '', disabled: live, run: () => { renaming = item.id; renderTree(); } },
+      { label: '复制项目路径', run: () => copyText(item.project).then(() => tell('已复制：' + item.project), fail) },
+      '-',
+      {
+        label: '删除会话', hint: live ? '请先停止回复' : '', danger: true, disabled: live, confirm: '再点一次确认删除',
+        run: () => perform(async () => {
+          await call('delete_session', { id: item.id });
+          if (session?.id === item.id) { session = null; watchId = null; running = false; current = item.project; }
+          await refresh();
+          render();
+        }),
+      },
+    ];
+  }
+
+  function moreButton(title, items) {
+    const button = action('', title);
+    button.append(icon('dots'));
+    button.onclick = event => { event.stopPropagation(); if (menuAnchor === button) return closeMenu(); openMenu(button, items()); };
+    return button;
+  }
+
+  function renderTree() {
+    const query = $('search').value.trim().toLowerCase();
+    const groups = projects.map(project => {
+      const mine = sessions.filter(item => item.project === project);
+      const matches = mine.filter(item => item.title.toLowerCase().includes(query));
+      if (query && !matches.length && !label(project).toLowerCase().includes(query)) return null;
+      const group = document.createElement('div');
+      group.className = 'group';
+      const head = document.createElement('div');
+      head.className = 'gh';
+      head.oncontextmenu = event => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, projectMenu(project, mine.length > 0)); };
+      if (renamingProject === project) {
+        const input = Object.assign(document.createElement('input'), { value: label(project), maxLength: 60, ariaLabel: '项目名称' });
+        input.style.cssText = 'flex:1;min-width:0;margin:2px 4px;padding:3px 6px;border:1px solid var(--accent);background:var(--base)';
+        input.onkeydown = event => {
+          event.stopPropagation();
+          if (event.isComposing || event.keyCode === 229) return;
+          if (event.key === 'Enter') { event.preventDefault(); void commitProjectName(project, input.value); }
+          if (event.key === 'Escape') { renamingProject = ''; renderTree(); }
+        };
+        input.onblur = () => commitProjectName(project, input.value);
+        head.append(input);
+        setTimeout(() => { input.focus(); input.select(); });
+      } else {
+        const name = action('', project, 'name');
+        name.append(icon('folder'), Object.assign(document.createElement('span'), { textContent: label(project) }));
+        name.onclick = () => startNew(project);
+        name.ondblclick = () => renameProject(project);
+        const create = action('', '在此项目新建会话');
+        create.append(icon('plus'));
+        create.onclick = () => startNew(project);
+        head.append(name, create, moreButton('项目操作', () => projectMenu(project, mine.length > 0)));
+      }
+      group.append(head);
+      for (const item of matches) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        row.setAttribute('aria-current', String(item.id === session?.id));
+        if (renaming === item.id) {
+          const input = Object.assign(document.createElement('input'), { value: item.title, maxLength: 80, ariaLabel: '会话名称' });
+          input.onkeydown = event => {
+            event.stopPropagation();
+            if (event.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Enter') { event.preventDefault(); void commitRename(item.id, input.value); }
+            if (event.key === 'Escape') { renaming = ''; renderTree(); }
+          };
+          input.onblur = () => commitRename(item.id, input.value);
+          row.append(input);
+          group.append(row);
+          setTimeout(() => { input.focus(); input.select(); });
+          continue;
+        }
+        const open = action('', item.title, 'open');
+        const title = document.createElement('span');
+        title.className = 't';
+        title.textContent = item.title;
+        open.append(title);
+        const isRunning = item.running || (item.id === session?.id && running);
+        if (isRunning || item.unread) {
+          const indicator = document.createElement('span');
+          indicator.className = 'turn-indicator';
+          indicator.title = isRunning ? 'Claude Code 正在处理' : '有未读回复';
+          open.setAttribute('aria-label', item.title + '，' + indicator.title);
+          indicator.append(isRunning ? turnSpinner() : Object.assign(document.createElement('span'), { className: 'unread-dot' }));
+          open.append(indicator);
+        }
+        else open.append(Object.assign(document.createElement('small'), { textContent: ago(item.updated) }));
+        open.onclick = () => openSession(item.id);
+        open.ondblclick = () => { if (!item.running) { renaming = item.id; renderTree(); } };
+        row.oncontextmenu = event => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, sessionMenu(item)); };
+        row.append(open, moreButton('会话操作', () => sessionMenu(item)));
+        group.append(row);
+      }
+      if (!mine.length) group.append(Object.assign(document.createElement('div'), { className: 'none', textContent: '暂无会话' }));
+      return group;
+    }).filter(Boolean);
+    $('tree').replaceChildren(...(groups.length ? groups : [Object.assign(document.createElement('div'), { className: 'none', textContent: query ? '没有匹配的会话' : '还没有项目，点上方「＋ 项目」添加' })]));
+  }
+
+  async function refresh() {
+    ({ sessions, projects, names = {} } = await call('list_sessions'));
+    $('known').replaceChildren(...projects.map(project => Object.assign(document.createElement('option'), { value: project })));
+    if (!current && !session) current = projects[0] || '';
+    renderTree();
+  }
+
+  async function markViewed() {
+    const id = session?.id;
+    const completedAt = session?.completedAt;
+    const item = sessions.find(entry => entry.id === id);
+    if (!id || !completedAt || !item?.unread || item.completedAt !== completedAt ||
+        document.visibilityState !== 'visible' || !document.hasFocus()) return;
+    try {
+      const { marked } = await call('mark_session_read', { id, completedAt });
+      if (!marked) return;
+      const latest = sessions.find(entry => entry.id === id);
+      if (latest?.completedAt === completedAt) latest.unread = false;
+      renderTree();
+    } catch {}
+  }
+
+  let syncingTurns = false;
+  async function syncVisibleTurns() {
+    if (!connected || busy || syncingTurns || document.visibilityState !== 'visible') return;
+    syncingTurns = true;
+    try {
+      await refresh();
+      const id = session?.id;
+      const item = sessions.find(entry => entry.id === id);
+      if (!running && item?.unread && session.completedAt !== item.completedAt) {
+        const { session: updated } = await call('read_session', { id });
+        if (session?.id === id && !running) {
+          session = updated;
+          render();
+        }
+      }
+      await markViewed();
+    } catch {
+      // Connection errors are surfaced by the foreground chat actions.
+    } finally {
+      syncingTurns = false;
+    }
+  }
+  addEventListener('focus', () => void syncVisibleTurns());
+  document.addEventListener('visibilitychange', () => void syncVisibleTurns());
+  setInterval(() => {
+    if (sessions.some(item => item.running && item.id !== watchId)) void syncVisibleTurns();
+  }, 2500);
+
+  function commandsFor(project) {
+    if (project && !commandCache.has(project)) {
+      commandCache.set(project, []);
+      call('list_commands', { project }).then(({ commands }) => { commandCache.set(project, commands); if (document.activeElement === $('prompt')) void updatePop(); }, () => commandCache.delete(project));
+    }
+    return commandCache.get(project) || [];
+  }
+
+  function startNew(project) {
+    watchId = null;
+    running = false;
+    session = null;
+    current = project;
+    $('prompt').value = '';
+    images = [];
+    attachments = [];
+    renderThumbs();
+    closePop();
+    commandsFor(project);
+    render();
+    $('prompt').focus();
+  }
+
+  async function openSession(id) {
+    if (busy || !connected || session?.id === id) return;
+    await perform(async () => {
+      const opened = await call('read_session', { id });
+      watchId = null;
+      running = false;
+      session = opened.session;
+      current = session.project;
+      commandsFor(current);
+      render();
+      if (opened.running) void watch(id);
+      else {
+        await refresh();
+        void markViewed();
+      }
+    });
+  }
+
+  // 长轮询：服务端有变化立即返回，没有变化最多等 1.5 秒。
+  async function watch(id) {
+    if (watchId === id) return;
+    watchId = id;
+    running = true;
+    live = [];
+    livePending = [];
+    liveStatus = '';
+    liveContext = 0;
+    render();
+    let version = -1;
+    let failure = null;
+    let finished = false;
+    while (watchId === id) {
+      try {
+        const result = await call('poll_events', { id, version });
+        if (watchId !== id) return;
+        liveStatus = result.status || '';
+        if (result.items) {
+          live = result.items;
+          livePending = result.pending || [];
+          liveContext = result.context || liveContext;
+          version = result.version;
+        }
+        renderLive();
+        updateControls();
+        if (result.done) {
+          finished = result.version !== -1;
+          break;
+        }
+      } catch (error) {
+        failure = error;
+        break;
+      }
+      await new Promise(resolve => setTimeout(resolve, 30));
+    }
+    if (watchId !== id) return;
+    watchId = null;
+    running = false;
+    live = [];
+    livePending = [];
+    liveStatus = '';
+    try {
+      const { session: completedSession } = await call('read_session', { id });
+      if (session?.id !== id || watchId !== null) return;
+      session = completedSession;
+      await refresh();
+    } catch (error) {
+      failure ||= error;
+    }
+    if (session?.id !== id || watchId !== null) return;
+    render();
+    void markViewed();
+    if (failure) fail(failure);
+    else if (finished) {
+      const last = session.messages.at(-1);
+      if (last?.role !== 'assistant') return;
+      if (last.error) fail(new Error('Claude Code 回复失败'));
+      else if (last.note === '（已停止）') tell('Claude Code 已停止');
+      else tell('✓ Claude Code 回复完成');
+    }
+  }
+
+  async function perform(task) {
+    if (busy || !connected) return;
+    busy = true;
+    updateControls();
+    $('status').textContent = '';
+    $('status').dataset.error = 'false';
+    try {
+      await task();
+    } catch (error) {
+      fail(error);
+    } finally {
+      busy = false;
+      updateControls();
+      openLinkedSession();
+    }
+  }
+
+  // ---------- 项目信息面板 ----------
+  async function openInfo() {
+    const project = session?.project || current;
+    if (!project) return fail(new Error('请先选择一个项目。'));
+    await perform(async () => {
+      const info = await call('project_info', { project });
+      const body = $('infoBody');
+      body.replaceChildren(Object.assign(document.createElement('div'), { className: 'muted', textContent: project }));
+      body.append(Object.assign(document.createElement('h3'), { textContent: 'CLAUDE.md 记忆文件' }));
+      if (!info.memory.length) body.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: '没有找到 CLAUDE.md。可以输入 /init 让 Claude 生成。' }));
+      for (const memory of info.memory) {
+        body.append(Object.assign(document.createElement('small'), { textContent: memory.scope + ' · ' + memory.file }), Object.assign(document.createElement('pre'), { textContent: memory.text }));
+      }
+      const skills = info.skills || [];
+      body.append(Object.assign(document.createElement('h3'), { textContent: 'Skills' }));
+      if (!skills.length) body.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: '没有找到可用的 Skills。' }));
+      else {
+        const table = document.createElement('table');
+        for (const skill of skills) {
+          const row = table.insertRow();
+          [skill.name, skill.scope, skill.description].forEach(value => { row.insertCell().textContent = value || ''; });
+        }
+        body.append(table);
+      }
+      body.append(Object.assign(document.createElement('h3'), { textContent: 'MCP 服务' }));
+      if (!info.mcp.length) body.append(Object.assign(document.createElement('div'), { className: 'muted', textContent: '这个项目没有配置 MCP 服务。' }));
+      else {
+        const table = document.createElement('table');
+        for (const server of info.mcp) {
+          const row = table.insertRow();
+          [server.name, server.scope, server.type, server.target, server.status].forEach(value => { row.insertCell().textContent = value || ''; });
+        }
+        body.append(table);
+      }
+      $('info').hidden = false;
+    });
+  }
+
+  $('infoBtn').onclick = openInfo;
+  $('infoClose').onclick = () => { $('info').hidden = true; };
+  $('info').onclick = event => { if (event.target === $('info')) $('info').hidden = true; };
+
+  // ---------- 图片与文件：粘贴、拖入、选择 ----------
+  function renderThumbs() {
+    $('thumbs').hidden = !images.length && !attachments.length;
+    $('thumbs').replaceChildren(
+      ...images.map((image, index) => {
+        const box = document.createElement('div');
+        box.className = 'thumb';
+        const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: '✕', title: '移除' });
+        remove.onclick = () => { images.splice(index, 1); renderThumbs(); };
+        box.append(Object.assign(document.createElement('img'), { src: 'data:' + image.media_type + ';base64,' + image.data, alt: '' }), remove);
+        return box;
+      }),
+      ...attachments.map((file, index) => chip(file.name, () => { attachments.splice(index, 1); renderThumbs(); })),
+    );
+    updateControls();
+  }
+
+  const readBase64 = file => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = () => reject(new Error('无法读取 ' + file.name));
+    reader.readAsDataURL(file);
+  });
+
+  async function encodeImage(file) {
+    const raw = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('无法读取图片。'));
+      reader.readAsDataURL(file);
+    });
+    const bitmap = await createImageBitmap(file).catch(() => { throw new Error('无法解析这张图片。'); });
+    const scale = Math.min(1, 1568 / Math.max(bitmap.width, bitmap.height));
+    let type = file.type;
+    let url = raw;
+    if (file.type !== 'image/gif' && (scale < 1 || raw.length > 4_000_000)) {
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(bitmap.width * scale);
+      canvas.height = Math.round(bitmap.height * scale);
+      const context = canvas.getContext('2d');
+      type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      if (type === 'image/jpeg') { context.fillStyle = '#fff'; context.fillRect(0, 0, canvas.width, canvas.height); }
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      url = canvas.toDataURL(type, 0.88);
+      if (type === 'image/png' && url.length > 3_000_000) { type = 'image/jpeg'; url = canvas.toDataURL(type, 0.85); }
+    }
+    bitmap.close?.();
+    if (url.length > 7_000_000) throw new Error('图片太大，请换一张较小的。');
+    return { media_type: type, data: url.slice(url.indexOf(',') + 1) };
+  }
+
+  async function addFiles(files) {
+    try {
+      for (const file of files) {
+        if (/^image\/(png|jpeg|gif|webp)$/.test(file.type)) {
+          if (images.length + attachments.length >= 5) throw new Error('一次最多添加 5 个文件。');
+          images.push(await encodeImage(file));
+        } else {
+          if (images.length + attachments.length >= 5) throw new Error('一次最多添加 5 个文件。');
+          if (file.size > 5_000_000) throw new Error(file.name + ' 超过 5 MB，请改用 @ 引用项目里的文件。');
+          attachments.push({ name: file.name, data: await readBase64(file) });
+        }
+      }
+    } catch (error) {
+      fail(error);
+    }
+    renderThumbs();
+  }
+
+  $('attach').onclick = () => $('files').click();
+  $('files').onchange = () => { void addFiles([...$('files').files]); $('files').value = ''; };
+  $('prompt').onpaste = event => {
+    const files = [...(event.clipboardData?.files || [])];
+    if (!files.length) return;
+    event.preventDefault();
+    void addFiles(files);
+  };
+  const composer = document.querySelector('.composer');
+  composer.ondragover = event => {
+    if ([...(event.dataTransfer?.types || [])].includes('Files')) { event.preventDefault(); composer.dataset.drop = 'true'; }
+  };
+  composer.ondragleave = () => { composer.dataset.drop = 'false'; };
+  composer.ondrop = event => {
+    composer.dataset.drop = 'false';
+    if (!event.dataTransfer?.items?.length) return;
+    event.preventDefault();
+    const files = [];
+    let folder = false;
+    for (const item of event.dataTransfer.items) {
+      if (item.kind !== 'file') continue;
+      if (item.webkitGetAsEntry?.()?.isDirectory) folder = true;
+      else if (item.getAsFile()) files.push(item.getAsFile());
+    }
+    if (folder) fail(new Error('不支持拖入文件夹：请在输入框里用 @文件夹名 引用项目里的目录。'));
+    if (files.length) void addFiles(files);
+  };
+
+  // ---------- 补全：/ 命令、@ 文件 ----------
+  let pop = { kind: '', items: [], index: 0, start: 0, end: 0 };
+  let popToken = 0;
+  let fileTimer = 0;
+
+  function closePop() {
+    pop = { kind: '', items: [], index: 0, start: 0, end: 0 };
+    popToken++;
+    clearTimeout(fileTimer);
+    $('pop').hidden = true;
+  }
+
+  function drawPop() {
+    $('pop').hidden = !pop.items.length;
+    $('pop').replaceChildren(...pop.items.map((item, index) => {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.setAttribute('aria-selected', String(index === pop.index));
+      row.append(Object.assign(document.createElement('span'), { className: 'l', textContent: item.label }), Object.assign(document.createElement('span'), { className: 'h', textContent: item.hint || '' }));
+      row.onmousedown = event => { event.preventDefault(); applyPop(index); };
+      return row;
+    }));
+    $('pop').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+  }
+
+  function applyPop(index) {
+    const item = pop.items[index];
+    if (!item) return;
+    const text = $('prompt').value;
+    $('prompt').value = text.slice(0, pop.start) + item.insert + text.slice(pop.end);
+    const caret = pop.start + item.insert.length;
+    $('prompt').setSelectionRange(caret, caret);
+    $('prompt').focus();
+    closePop();
+    void updatePop();
+  }
+
+  async function updatePop() {
+    const text = $('prompt').value;
+    const caret = $('prompt').selectionStart;
+    const before = text.slice(0, caret);
+    const project = session?.project || current;
+    const slash = /^\/([\w:.-]*)$/.exec(before);
+    const at = !slash && /(?:^|\s)@([^\s@]*)$/.exec(before);
+    if (!project || (!slash && !at)) return closePop();
+    const token = ++popToken;
+    if (slash) {
+      const query = slash[1].toLowerCase();
+      const list = commandsFor(project);
+      const items = list.filter(item => item.name.toLowerCase().startsWith(query)).concat(list.filter(item => !item.name.toLowerCase().startsWith(query) && item.name.toLowerCase().includes(query)));
+      pop = { kind: 'cmd', index: 0, start: 0, end: caret, items: items.slice(0, 40).map(item => ({ label: '/' + item.name, hint: [item.scope, item.description].filter(Boolean).join(' · '), insert: '/' + item.name + ' ' })) };
+      drawPop();
+      return;
+    }
+    clearTimeout(fileTimer);
+    fileTimer = setTimeout(async () => {
+      try {
+        const { files } = await call('list_files', { project, query: at[1] });
+        if (token !== popToken) return;
+        pop = { kind: 'file', index: 0, start: caret - at[1].length - 1, end: caret, items: files.map(file => ({ label: file.path, hint: file.dir ? '文件夹' : '', insert: '@' + file.path + (file.dir ? '' : ' ') })) };
+        drawPop();
+      } catch {
+        closePop();
+      }
+    }, 120);
+  }
+
+  // ---------- 界面内处理的命令 ----------
+  const modelValues = { default: '', sonnet: 'sonnet', opus: 'opus', haiku: 'haiku' };
+  const effortValues = { default: '', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' };
+
+  function chooseSelect(select, values, arg, label) {
+    if (!arg) { select.click(); return; }
+    if (!Object.hasOwn(values, arg)) return fail(new Error(label + '可选：' + Object.keys(values).join('、')));
+    select.value = values[arg];
+    tell(label + '已切换为 ' + arg + '，下一条消息生效。');
+  }
+
+  function runLocal(name, arg) {
+    $('prompt').value = '';
+    closePop();
+    if (name === 'clear') return startNew(session?.project || current);
+    if (name === 'model') return chooseSelect($('model'), modelValues, arg, '模型');
+    if (name === 'effort') return chooseSelect($('effort'), effortValues, arg, '思考强度');
+    if (name === 'memory' || name === 'mcp') return void openInfo();
+    if (name === 'rename') {
+      if (!session) return fail(new Error('请先打开一个会话。'));
+      if (!arg) { renaming = session.id; return renderTree(); }
+      return void perform(async () => {
+        await call('rename_session', { id: session.id, title: arg });
+        session.title = arg.slice(0, 80);
+        await refresh();
+      });
+    }
+  }
+
+  // ---------- 交互 ----------
+  $('search').oninput = renderTree;
+
+  async function addProject(path) {
+    const { project } = await call('add_project', { project: path });
+    $('addpath').value = '';
+    $('addpath').hidden = true;
+    await refresh();
+    startNew(project);
+  }
+
+  // 优先弹出系统的文件夹选择器；平台不支持时退回到手动粘贴路径。
+  $('add').onclick = () => {
+    void perform(async () => {
+      tell('请在弹出的窗口中选择项目文件夹…');
+      let picked;
+      try {
+        ({ project: picked } = await call('pick_folder'));
+      } catch {
+        $('addpath').hidden = false;
+        $('addpath').focus();
+        tell('无法打开文件夹选择器，请手动粘贴项目路径。');
+        return;
+      }
+      $('status').textContent = '';
+      if (picked) await addProject(picked);
+    });
+  };
+
+  $('addpath').onkeydown = event => {
+    if (event.key === 'Escape') { $('addpath').hidden = true; return; }
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    void perform(() => addProject($('addpath').value));
+  };
+
+  $('prompt').oninput = () => void updatePop();
+  $('prompt').onclick = () => void updatePop();
+  $('prompt').onkeyup = event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Backspace', 'Delete'].includes(event.key)) void updatePop(); };
+  $('prompt').onblur = () => setTimeout(closePop, 120);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('info').hidden) $('info').hidden = true; });
+
+  $('prompt').onkeydown = event => {
+    if (event.isComposing || event.keyCode === 229) return;
+    if (pop.items.length) {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        pop.index = (pop.index + (event.key === 'ArrowDown' ? 1 : pop.items.length - 1)) % pop.items.length;
+        return drawPop();
+      }
+      if (event.key === 'Escape') { event.preventDefault(); return closePop(); }
+      const exact = pop.kind === 'cmd' && $('prompt').value.slice(0, $('prompt').selectionStart) === pop.items[pop.index].label;
+      if ((event.key === 'Enter' && !event.shiftKey && !exact) || event.key === 'Tab') {
+        event.preventDefault();
+        return applyPop(pop.index);
+      }
+    }
+    if (event.key === 'Enter' && !event.shiftKey) {
+      event.preventDefault();
+      if (!busy && !running) event.target.form.requestSubmit();
+    }
+  };
+
+  $('stop').onclick = () => call('stop_message', { id: session.id }).catch(fail);
+
+  document.querySelector('form').onsubmit = event => {
+    event.preventDefault();
+    if (running) return;
+    const text = $('prompt').value.trim();
+    const command = /^\/([\w:-]+)(?:\s+([\s\S]*))?$/.exec(text);
+    if (command && !images.length && !attachments.length) {
+      const known = commandsFor(session?.project || current).filter(item => item.local).map(item => item.name);
+      if ((known.length ? known : fallbackLocal).includes(command[1])) return runLocal(command[1], (command[2] || '').trim());
+    }
+    void perform(async () => {
+      if (!text && !images.length && !attachments.length) return;
+      const project = session?.project || current;
+      if (!project) throw new Error('请先在左侧选择或添加一个项目。');
+      const { id } = await call('send_message', { id: session?.id, project, message: text, images, files: attachments, mode: $('mode').value, model: $('model').value, effort: $('effort').value });
+      $('prompt').value = '';
+      images = [];
+      attachments = [];
+      renderThumbs();
+      closePop();
+      session = (await call('read_session', { id })).session;
+      current = session.project;
+      void watch(id);
+      await refresh();
+    });
+  };
+
+  $('mode').onchange = () => {
+    if ($('mode').value === 'bypassPermissions') {
+      $('status').dataset.error = 'true';
+      $('status').textContent = '完全放行：Claude Code 将不经询问执行任何操作，包括改文件和运行命令。';
+    } else {
+      $('status').textContent = '';
+    }
+  };
+
+  (async () => {
+    render();
+    try {
+      if (!reloaded) {
+        const { hostContext, hostCapabilities } = await request('ui/initialize', {
+          appInfo: { name: 'Claude Code', version: '0.5.0' },
+          appCapabilities: {},
+          protocolVersion: '2026-01-26',
+        });
+        supportsOpenLinks = Boolean(hostCapabilities?.openLinks);
+        queueSessionLink(hostContext);
+        post('ui/notifications/initialized');
+      }
+      connected = true;
+      await perform(async () => {
+        if (reloaded) {
+          current = reloaded.current;
+          $('prompt').value = reloaded.draft;
+          $('mode').value = reloaded.mode;
+          $('model').value = reloaded.model;
+          $('effort').value = reloaded.effort || '';
+        }
+        await refresh();
+        if (reloaded?.id) {
+          session = (await call('read_session', { id: reloaded.id })).session;
+          session.mode = reloaded.mode;
+          session.model = reloaded.model;
+          session.effort = reloaded.effort || '';
+        }
+        commandsFor(session?.project || current);
+      });
+      render();
+    } catch (error) {
+      fail(error);
+    }
+  })();
+})();
+</script>
+</html>

@@ -2,6 +2,26 @@
 
 用这个仓库在新电脑恢复 Codex 自定义技能和飞书桥接。技能可安装到 Windows 或 macOS，飞书桥接按现有 Windows Codex 桌面版环境配置。
 
+Codex 内的 Claude Code 对话插件及交接记录见 [Claude Code 集成](integrations/claude-code-sidebar/README.md)。
+
+## 一键安装
+
+先确认 Python 3.9+、Node.js、Codex CLI 和 Claude Code CLI 已安装，然后在仓库根目录运行：
+
+```sh
+python install.py
+```
+
+macOS 如没有 `python` 命令，改用 `python3 install.py`。脚本安装仓库技能，生成本机插件配置，登记本地插件市场并安装 Claude Code 侧栏插件。只装插件可加 `--plugin-only`。打开 Codex 后，从插件页首次打开 Claude Code，并用页面右上角菜单固定到侧栏。
+
+飞书桥接需要已存在的飞书账号配置和 Lark CLI profile。在 Windows 可用同一个安装脚本配置它：
+
+```powershell
+python install.py --feishu-owner ou_your_open_id --feishu-profile codex-bridge --feishu-project 'C:/path/to/workspace'
+```
+
+已有飞书桥接配置会保留。需要注册登录自启时加 `--feishu-autostart`。机器人权限和凭据配置见 [飞书桥接](integrations/feishu-codex/README.md)。
+
 ## 安装 Codex 技能
 
 克隆仓库后，在仓库根目录用 Python 3.9 或更新版本运行：
