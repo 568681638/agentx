@@ -86,6 +86,18 @@
   article[data-error=true] .md { color:var(--accent); }
   .reply-footer { display:flex; align-items:center; gap:8px; min-height:23px; margin-top:4px; }
   .reply-footer .meta { min-width:0; font-size:11px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  .user-select-start { position:absolute; top:6px; inset-inline-end:6px; }
+  article[data-role=user][data-message-index] { padding-inline-end:34px; }
+  .message-check { position:absolute; top:8px; inset-inline-start:6px; width:16px; height:16px; margin:0; accent-color:var(--accent); cursor:pointer; }
+  #messages:not([data-selecting]) .message-check, #messages[data-selecting] .message-select-start { display:none; }
+  #messages[data-selecting] article[data-message-index] { padding-inline-start:30px; }
+  article[data-selected=true] { box-shadow:inset 0 0 0 1px var(--accent); border-radius:10px; }
+  #message-selection { display:flex; align-items:center; gap:8px; margin-bottom:6px; padding:6px 8px 6px 12px; background:var(--panel); border:1px solid var(--line); border-radius:10px; }
+  #selection-count { flex:1; min-width:0; color:var(--muted); }
+  #message-selection button { white-space:nowrap; }
+  #message-selection button:hover:enabled { background:var(--hover); }
+  #copy-selection { background:var(--ink); color:var(--base); }
+  #message-selection #copy-selection:hover:enabled { background:var(--ink); opacity:.82; }
   .rewind-review { max-width:min(520px,90vw); color:var(--ink); background:var(--base); border:1px solid var(--line); border-radius:12px; padding:16px; }
   .rewind-review::backdrop { background:#0006; }
   .rewind-review ul { max-height:35vh; overflow:auto; overflow-wrap:anywhere; margin:10px 0; padding-inline-start:22px; }
@@ -268,6 +280,11 @@
   <button id="jump-latest" type="button" hidden>↓ 最新回复</button>
   <form>
     <div id="status" role="status">正在连接…</div>
+    <div id="message-selection" role="group" aria-label="多选消息" hidden>
+      <span id="selection-count" aria-live="polite"></span>
+      <button id="cancel-selection" type="button">取消</button>
+      <button id="copy-selection" type="button" disabled>复制所选</button>
+    </div>
     <div class="composer">
       <div id="pop" hidden role="listbox"></div>
       <div class="thumbs" id="thumbs" hidden></div>
@@ -348,6 +365,8 @@
   const updatingProjectLayout = new Set();
   const defaultOptions = { mode: 'manual', model: '', effort: '' };
   const draftOptions = new Map(reloaded?.draftOptions);
+  let selectionSession = null;
+  const selectedMessages = new Set();
   const openTools = new Set();
   const commandCache = new Map();
   const fallbackLocal = ['clear', 'model', 'effort', 'rename', 'memory', 'mcp'];
@@ -456,6 +475,7 @@
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     chevron: '<path d="M6 9l6 6 6-6"/>',
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
+    select: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',
     right: '<path d="M9 6l6 6-6 6"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
   };
@@ -1052,10 +1072,95 @@
     return item;
   }
 
-  function renderArticle(message) {
+  function messageTextForCopy(message) {
+    const parts = message.items?.length
+      ? [...message.items.filter(item => item.type === 'text').map(item => item.text), message.note]
+      : [message.text];
+    return parts.filter(Boolean).join('\n\n') || message.text || '';
+  }
+
+  function updateMessageSelection() {
+    if (selectionSession !== session?.id) {
+      selectionSession = null;
+      selectedMessages.clear();
+    }
+    const active = selectionSession !== null;
+    $('messages').toggleAttribute('data-selecting', active);
+    $('message-selection').hidden = !active;
+    $('selection-count').textContent = '已选 ' + selectedMessages.size + ' 条消息';
+    $('copy-selection').disabled = !selectedMessages.size;
+  }
+
+  function stopSelectingMessages() {
+    selectionSession = null;
+    selectedMessages.clear();
+    for (const article of $('messages').querySelectorAll('[data-selected]')) {
+      delete article.dataset.selected;
+      article.querySelector('.message-check').checked = false;
+    }
+    updateMessageSelection();
+  }
+
+  $('cancel-selection').onclick = stopSelectingMessages;
+  $('copy-selection').onclick = async () => {
+    const text = session?.messages.flatMap((message, index) => {
+      if (!selectedMessages.has(index)) return [];
+      const author = message.role === 'user' ? '用户' : 'Claude Code';
+      const files = (message.files || []).map(file => '附件：' + file.name);
+      const images = message.images?.length || 0;
+      const viewed = (message.items || []).reduce((count, item) => count + (item.imageCount || 0), 0);
+      const body = [messageTextForCopy(message), ...files, images ? '附带 ' + images + ' 张图像' : '',
+        viewed ? '已查看 ' + viewed + ' 张图像' : ''].filter(Boolean).join('\n');
+      return [author + '\n' + (body || '（无文本内容）')];
+    }).join('\n\n');
+    if (!text) return;
+    try {
+      await copyText(text);
+      tell('已复制所选消息');
+    } catch (error) {
+      fail(error);
+    }
+  };
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && selectionSession !== null && !document.querySelector('dialog[open]')) {
+      stopSelectingMessages();
+    }
+  });
+
+  function renderArticle(message, index) {
     const article = document.createElement('article');
     article.dataset.role = message.role;
+    article.dataset.messageIndex = index;
     if (message.error) article.dataset.error = 'true';
+    const check = document.createElement('input');
+    check.type = 'checkbox';
+    check.className = 'message-check';
+    check.setAttribute('aria-label', '选择第 ' + (index + 1) + ' 条消息');
+    const paintSelection = () => {
+      if (check.checked) article.dataset.selected = 'true';
+      else delete article.dataset.selected;
+    };
+    check.checked = selectionSession === session?.id && selectedMessages.has(index);
+    paintSelection();
+    check.onchange = () => {
+      if (check.checked) selectedMessages.add(index);
+      else selectedMessages.delete(index);
+      paintSelection();
+      updateMessageSelection();
+    };
+    const select = document.createElement('button');
+    select.type = 'button';
+    select.className = 'copy message-select-start';
+    select.title = '多选消息';
+    select.setAttribute('aria-label', '从第 ' + (index + 1) + ' 条开始多选');
+    select.append(icon('select'));
+    select.onclick = () => {
+      selectionSession = session.id;
+      check.checked = true;
+      check.onchange();
+      check.focus({ preventScroll: true });
+    };
+    article.append(check);
     const label = document.createElement('strong');
     label.textContent = 'Claude Code';
     article.append(label);
@@ -1080,8 +1185,9 @@
     }
     const footer = Object.assign(document.createElement('footer'), { className: 'reply-footer' });
     if (message.role !== 'user') {
-      const plain = message.items?.length ? [...message.items.filter(item => item.type === 'text').map(item => item.text), message.note].filter(Boolean).join('\n\n') : message.text || '';
+      const plain = messageTextForCopy(message);
       if (plain) footer.append(Object.assign(copyButton(() => plain, '复制整条消息'), { className: 'copy replycopy' }));
+      footer.append(select);
       if (message === session?.messages.at(-1) && message.rewind?.files.length && !running) {
         const id = session.id;
         if (message.rewind.applied) footer.append(Object.assign(document.createElement('span'), { className: 'meta', textContent: '文件改动已撤销' }));
@@ -1092,6 +1198,9 @@
           onclick: () => void reviewRewind(id, message.rewind.checkpoint),
         }));
       }
+    } else {
+      select.classList.add('user-select-start');
+      article.append(select);
     }
     if (message.meta) footer.append(Object.assign(document.createElement('span'), { className: 'meta', textContent: '用时 ' + (message.meta.ms / 1000).toFixed(1) + 's' + (message.meta.cost > 0 ? ' · ' + money(message.meta.cost) : '') }));
     if (footer.childElementCount) article.append(footer);
@@ -1282,8 +1391,11 @@
   }
 
   function render() {
-    $('messages').replaceChildren(...(session ? session.messages.map(renderArticle) : [renderEmpty()]));
-    $('messages').scrollTop = $('messages').scrollHeight;
+    const messages = $('messages');
+    const scrollTop = messages.scrollTop;
+    updateMessageSelection();
+    messages.replaceChildren(...(session ? session.messages.map(renderArticle) : [renderEmpty()]));
+    messages.scrollTop = selectionSession !== null ? scrollTop : messages.scrollHeight;
     renderOptions();
     renderLive();
     renderTree();
