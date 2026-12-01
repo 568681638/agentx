@@ -26,7 +26,7 @@ function Assert-ClaudeSidebarIdle($workers) {
 Assert-ClaudeSidebarIdle @(Get-ClaudeSidebarWorkers)
 
 & python $installer --plugin-only
-if ($LASTEXITCODE -ne 0) { throw 'Codex could not install the Claude Code plugin.' }
+if ($LASTEXITCODE -ne 0) { throw 'Codex could not install codex-cc.' }
 
 $installedRoot = Join-Path $codexHome "plugins/cache/ai-agent-local/claude-code-sidebar/$($manifest.version)"
 foreach ($file in @('server.mjs', 'chat.html', 'assets/claude-code.png', 'Show-ReplyNotification.ps1', 'Pick-ProjectFolder.ps1', '.mcp.json', '.codex-plugin/plugin.json')) {
@@ -52,4 +52,4 @@ for ($attempt = 0; $attempt -lt 20; $attempt++) {
     Start-Sleep -Milliseconds 500
 }
 
-throw 'The installed files are current, but no CC worker started. Open Claude Code from the Codex sidebar and check the plugin.'
+throw 'The installed files are current, but no worker started. Open codex-cc from the Codex sidebar.'

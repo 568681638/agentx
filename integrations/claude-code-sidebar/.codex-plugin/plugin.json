@@ -1,12 +1,12 @@
 {
   "name": "claude-code-sidebar",
-  "version": "0.3.4",
-  "description": "Open local Claude Code sessions in a dedicated sidebar app.",
+  "version": "0.3.11",
+  "description": "An independent Codex extension for local chats powered by the installed Claude Code CLI.",
   "mcpServers": "./.mcp.json",
   "requires_local_executor": true,
   "interface": {
-    "displayName": "Claude Code",
-    "shortDescription": "Claude Code sessions on this computer",
+    "displayName": "codex-cc",
+    "shortDescription": "在 Codex 中管理本机代码会话的独立扩展",
     "category": "Productivity",
     "logo": "./assets/claude-code.png",
     "composerIcon": "./assets/claude-code.png"

@@ -9,19 +9,28 @@ import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-const resourceUri = 'ui://claude-code/chat-v6.html';
-const previousResourceUris = ['ui://claude-code/chat.html', 'ui://claude-code/chat-v2.html', 'ui://claude-code/chat-v3.html', 'ui://claude-code/chat-v4.html', 'ui://claude-code/chat-v5.html'];
+const resourceUri = 'ui://claude-code/chat.html';
+const appName = 'codex-cc';
+// Codex can reuse an app descriptor from another worker during an update.
+const previousResourceUri = /^ui:\/\/claude-code\/chat-v(?:[2-9]|10)\.html$/;
 const mimeType = 'text/html;profile=mcp-app';
 const directory = join(process.env.LOCALAPPDATA || homedir(), 'ClaudeCodeSidebar', 'sessions');
 const projectsFile = join(directory, '..', 'projects.json');
 const namesFile = join(directory, '..', 'project-names.json');
 const layoutFile = join(directory, '..', 'project-layout.json');
+const clipboardDirectory = join(directory, '..', 'clipboard-history');
+const clipboardId = /^\d{13}-[0-9a-f-]{36}\.txt$/;
+const clipboardSettings = join(clipboardDirectory, 'settings.json');
+const defaultClipboardLimit = 10;
+let lastClipboardTime = 0;
+let clipboardMutation = Promise.resolve();
 const uploads = join(directory, '..', 'uploads');
 const modes = ['manual', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions'];
 const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const models = ['', 'sonnet', 'opus', 'haiku'];
 const efforts = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
 const runs = new Map();
+const submissions = new Map();
 const procs = new Map();
 const sessionWrites = new Map();
 const settingsChanges = new Set();
@@ -39,8 +48,8 @@ const icons = [{
 const tools = [
   {
     name: 'open_claude_code',
-    title: 'Claude Code',
-    description: 'Open the local Claude Code chat workspace.',
+    title: appName,
+    description: 'Open the local coding chat workspace.',
     icons,
     inputSchema: { type: 'object', properties: {} },
     _meta: { ui: { resourceUri }, 'openai/ui': { entrypoints: [{ type: 'global' }] } },
@@ -50,10 +59,18 @@ const tools = [
     ['set_project_collapsed', { project: { type: 'string' }, collapsed: { type: 'boolean' } }],
     ['list_native_sessions', { query: { type: 'string' } }],
     ['import_native_session', { id: { type: 'string' } }],
-    ['read_interface', {}],
+    ['read_interface', { revision: { type: 'string' } }],
+    ['list_clipboard', { query: { type: 'string' } }],
+    ['record_clipboard', { text: { type: 'string' } }],
+    ['read_clipboard_entry', { entry: { type: 'string' } }],
+    ['delete_clipboard_entry', { entry: { type: 'string' } }],
+    ['delete_clipboard_entries', { entries: { type: 'array', items: { type: 'string' } } }],
+    ['set_clipboard_limit', { limit: { type: 'integer', minimum: 1 } }],
     ['read_tool_image', { id: { type: 'string' }, image: { type: 'string' } }],
     ['mark_session_read', { id: { type: 'string' }, completedAt: { type: 'number' } }],
     ['rewind_last_turn', { id: { type: 'string' }, checkpoint: { type: 'string' }, confirm: { type: 'boolean' } }],
+    ['rewind_to_message', { id: { type: 'string' }, turn: { type: 'integer' }, preview: { type: 'string' } }],
+    ['git_review', { id: { type: 'string' }, file: { type: 'string' } }],
     ['read_session', { id: { type: 'string' } }],
     ['send_message', { id: { type: 'string' }, project: { type: 'string' }, message: { type: 'string' }, images: { type: 'array' }, files: { type: 'array' }, mode: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string' } }],
     ['set_session_option', { id: { type: 'string' }, option: { enum: ['mode', 'model', 'effort'] }, value: { type: 'string' } }],
@@ -63,8 +80,9 @@ const tools = [
     ['pick_folder', {}],
     ['open_folder', { project: { type: 'string' } }],
     ['rename_project', { project: { type: 'string' }, name: { type: 'string' } }],
-    ['poll_events', { id: { type: 'string' }, version: { type: 'number' } }],
+    ['poll_events', { id: { type: 'string' }, version: { type: 'number' }, turn: { type: 'integer' } }],
     ['stop_message', { id: { type: 'string' } }],
+    ['stop_turn', { id: { type: 'string' }, turn: { type: 'integer', minimum: 0 } }],
     ['delete_session', { id: { type: 'string' } }],
     ['rename_session', { id: { type: 'string' }, title: { type: 'string' } }],
     ['list_files', { project: { type: 'string' }, query: { type: 'string' } }],
@@ -80,6 +98,81 @@ const tools = [
 async function loadSession(id) {
   if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id)) throw new Error('无效的会话 ID。');
   return JSON.parse(await readFile(join(directory, id + '.json'), 'utf8'));
+}
+
+async function clipboardEntries() {
+  try {
+    const files = await readdir(clipboardDirectory, { withFileTypes: true });
+    return files.filter(file => file.isFile() && clipboardId.test(file.name)).map(file => file.name).sort().reverse();
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+}
+
+const validClipboardLimit = limit => Number.isSafeInteger(limit) && limit >= 1;
+
+async function readClipboardLimit() {
+  try {
+    const { limit } = JSON.parse(await readFile(clipboardSettings, 'utf8'));
+    if (!validClipboardLimit(limit)) throw new Error('剪贴板保留条数配置无效。');
+    return limit;
+  } catch (error) {
+    if (error.code === 'ENOENT') return defaultClipboardLimit;
+    throw error;
+  }
+}
+
+function mutateClipboard(action) {
+  const operation = clipboardMutation.then(action);
+  clipboardMutation = operation.catch(() => {});
+  return operation;
+}
+
+function validateClipboardId(entry) {
+  return typeof entry === 'string' && clipboardId.test(entry);
+}
+
+async function removeClipboardEntry(entry) {
+  await unlink(join(clipboardDirectory, entry)).catch(error => {
+    if (error.code !== 'ENOENT') throw error;
+  });
+}
+
+async function trimClipboard() {
+  const entries = await clipboardEntries();
+  const expired = entries.slice(await readClipboardLimit());
+  await Promise.all(expired.map(removeClipboardEntry));
+}
+
+async function setClipboardLimit(limit) {
+  if (!validClipboardLimit(limit)) throw new Error('请输入大于 0 的整数。');
+  const temporary = clipboardSettings + '.' + randomUUID() + '.tmp';
+  await mkdir(clipboardDirectory, { recursive: true });
+  try {
+    await writeFile(temporary, JSON.stringify({ limit }), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    await rename(temporary, clipboardSettings);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+  await trimClipboard();
+  return { limit };
+}
+
+async function recordClipboard(text) {
+  if (typeof text !== 'string' || !text) throw new Error('剪贴板条目需要包含文本。');
+  lastClipboardTime = Math.max(Date.now(), lastClipboardTime + 1);
+  const entry = String(lastClipboardTime).padStart(13, '0') + '-' + randomUUID() + '.txt';
+  const temporary = join(clipboardDirectory, entry + '.tmp');
+  await mkdir(clipboardDirectory, { recursive: true });
+  try {
+    await writeFile(temporary, text, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+    await rename(temporary, join(clipboardDirectory, entry));
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+  await trimClipboard();
+  return {};
 }
 
 async function saveSession(session) {
@@ -343,6 +436,25 @@ function pendingOf(run) {
   });
 }
 
+const visibleContent = (type, data) => type === 'text' ? data?.text : type === 'thinking' ? data?.thinking : undefined;
+
+function streamContent(run, frame) {
+  if (frame?.type === 'message_start') run.streaming.clear();
+  const content = frame?.type === 'content_block_start' ? frame.content_block :
+    frame?.type === 'content_block_delta' ? frame.delta : null;
+  const type = content?.type?.replace(/_delta$/, '');
+  const value = visibleContent(type, content);
+  if (typeof value !== 'string' || !value) return false;
+  let item = run.streaming.get(frame.index);
+  if (item?.type !== type) {
+    item = { type, text: '', ...(type === 'thinking' ? { id: randomUUID() } : {}) };
+    run.streaming.set(frame.index, item);
+    run.items.push(item);
+  }
+  item.text += value;
+  return true;
+}
+
 // 把 CLI 的 stream-json 事件整理成页面可直接渲染的条目。
 function ingest(proc, event) {
   const run = proc.run;
@@ -358,25 +470,24 @@ function ingest(proc, event) {
     const before = event.compact_metadata?.pre_tokens;
     run.items.push({ type: 'note', text: '已压缩上下文' + (before ? '（压缩前 ' + before + ' tokens）' : '') });
   } else if (event.type === 'stream_event') {
-    const delta = event.event?.type === 'content_block_delta' ? event.event.delta : null;
-    if (delta?.type !== 'text_delta') return;
-    if (!run.streaming) {
-      run.streaming = { type: 'text', text: '' };
-      run.items.push(run.streaming);
-    }
-    run.streaming.text += delta.text;
+    if (event.parent_tool_use_id || !streamContent(run, event.event)) return;
   } else if (event.type === 'assistant') {
     const usage = event.message?.usage;
     if (usage && !event.parent_tool_use_id) run.context = (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0) + (usage.cache_read_input_tokens || 0);
     for (const block of event.message?.content || []) {
-      if (block.type === 'text') {
-        if (run.streaming) run.streaming.text = block.text;
-        else if (block.text.trim()) run.items.push({ type: 'text', text: block.text });
-        run.streaming = null;
+      if (block.type === 'text' || (block.type === 'thinking' && !event.parent_tool_use_id)) {
+        const value = visibleContent(block.type, block);
+        const streamed = !event.parent_tool_use_id && [...run.streaming].find(([, item]) => item.type === block.type);
+        if (streamed) {
+          const [index, item] = streamed;
+          if (typeof value === 'string' && value) item.text = value;
+          run.streaming.delete(index);
+        } else if (typeof value === 'string' && value.trim()) {
+          run.items.push({ type: block.type, text: value, ...(block.type === 'thinking' ? { id: randomUUID() } : {}) });
+        }
       } else if (block.type === 'tool_use') {
         const input = block.input || {};
         const detail = block.name === 'AskUserQuestion' ? input.questions?.[0]?.question : input.command ?? input.file_path ?? input.pattern ?? input.path ?? input.url ?? input;
-        run.streaming = null;
         const item = { type: 'tool', id: block.id, name: block.name, detail: clip(typeof detail === 'string' ? detail.split('\n')[0] : detail, 200) };
         if (!event.parent_tool_use_id && fileEditTools.has(block.name)) {
           const path = input.file_path ?? input.notebook_path;
@@ -436,7 +547,7 @@ async function notifyReplyComplete(session) {
   if (!['darwin', 'win32'].includes(process.platform)) return;
   const names = await readNames();
   const clean = (value, limit) => Array.from(String(value || '').replace(/[\u0000-\u001f\u007f]+/g, ' ').trim()).slice(0, limit).join('');
-  const title = clean(session.title, 80) || 'Claude Code 会话';
+  const title = clean(session.title, 80) || appName;
   const project = clean(names?.[session.project] || basename(session.project), 48);
   const body = project ? project + ' · 回复已完成' : '回复已完成';
   const destination = '/?' + new URLSearchParams({ session: session.id }).toString();
@@ -452,10 +563,10 @@ async function notifyReplyComplete(session) {
         break;
       }
     }
-    if (executable) args = ['-title', 'Claude Code · ' + title, '-message', body, '-open', link];
+    if (executable) args = ['-title', appName + ' · ' + title, '-message', body, '-open', link];
     else {
       executable = '/usr/bin/osascript';
-      args = ['-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv)', '-e', 'end run', 'Claude Code · ' + title, body];
+      args = ['-e', 'on run argv', '-e', 'display notification (item 2 of argv) with title (item 1 of argv)', '-e', 'end run', appName + ' · ' + title, body];
     }
   } else if (process.platform === 'win32' && process.env.SystemRoot) {
     executable = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
@@ -466,7 +577,7 @@ async function notifyReplyComplete(session) {
   const worker = spawn(executable, args, {
     windowsHide: true,
     stdio: 'ignore',
-    env: { ...process.env, CC_NOTIFICATION_TITLE: title, CC_NOTIFICATION_BODY: body, CC_NOTIFICATION_LINK: link },
+    env: { ...process.env, CC_NOTIFICATION_APP_NAME: appName, CC_NOTIFICATION_TITLE: title, CC_NOTIFICATION_BODY: body, CC_NOTIFICATION_LINK: link },
   });
   worker.on('error', () => {});
   worker.unref();
@@ -550,6 +661,92 @@ async function rewindLastTurn({ id, checkpoint, confirm }) {
   }
 }
 
+async function rewindToMessage({ id, turn, preview }) {
+  const { project } = await loadSession(id);
+  if (rewindingProjects.has(project) || [...runs.values()].some(run => run.session.project === project && !run.done)) {
+    throw new Error('请等这个项目里的回复结束后再回退。');
+  }
+  if (settingsChanges.has(id)) throw new Error('请等会话设置更新完成后再回退。');
+  rewindingProjects.add(project);
+  let proc;
+  try {
+    const session = await loadSession(id);
+    const message = Number.isInteger(turn) && turn >= 0 ? session.messages[turn] : null;
+    const checkpoint = message?.checkpoint || message?.rewind?.checkpoint;
+    if (message?.role !== 'assistant' || message.rewound || message.rewind?.applied ||
+        typeof checkpoint !== 'string' || !nativeIdPattern.test(checkpoint)) {
+      throw new Error('这轮没有可用的文件检查点，或已经回退。');
+    }
+    const later = session.messages.slice(turn);
+    const known = new Map();
+    for (const { rewind } of later) {
+      if (!rewind || rewind.applied) continue;
+      for (const file of rewind.files) known.set(file.name, file.hash);
+    }
+    if (!known.size) throw new Error('这个检查点之后没有记录到可回退的文件编辑。');
+    proc = procs.get(id);
+    if (!proc) {
+      proc = await launch(session, true);
+      await sendControl(proc, { subtype: 'initialize' });
+    }
+    clearTimeout(proc.idle);
+    const request = { subtype: 'rewind_files', user_message_id: checkpoint };
+    const plan = await sendControl(proc, { ...request, dry_run: true }, 30000);
+    if (!plan?.canRewind) throw new Error(plan?.error || 'Claude Code 无法读取这个检查点。');
+    if (!Array.isArray(plan.filesChanged) || !plan.filesChanged.length) throw new Error('这个检查点没有需要恢复的文件。');
+    const files = (await captureRewindFiles(project, plan.filesChanged).catch(() => null))?.sort((a, b) => a.name.localeCompare(b.name));
+    if (!files || files.some(file => known.get(file.name) !== file.hash)) {
+      throw new Error('有文件已被其他操作修改，或缺少可以核验的记录。请先查看当前 Git 改动。');
+    }
+    const token = createHash('sha256').update(JSON.stringify([id, turn, checkpoint, session.messages.length, files])).digest('hex');
+    if (preview === undefined) return { preview: token, files: files.map(file => file.name) };
+    if (preview !== token) throw new Error('文件或会话已变化，请重新预览后再回退。');
+    const applied = await sendControl(proc, { ...request, dry_run: false }, 30000);
+    if (!applied?.canRewind || applied.skippedLinks) throw new Error(applied?.error || '部分文件可能无法恢复，请查看当前文件。');
+    for (const item of later) {
+      if (item.rewind) item.rewind.applied = true;
+    }
+    message.rewound = true;
+    await saveSession(session);
+    return { applied: true };
+  } finally {
+    if (proc && procs.get(id) === proc) scheduleIdle(proc);
+    rewindingProjects.delete(project);
+  }
+}
+
+async function gitReview({ id, file }) {
+  const { project } = await loadSession(id);
+  const runGit = (cwd, args) => exec('git', ['--no-optional-locks', '--literal-pathspecs', '-c', 'core.fsmonitor=false', ...args], {
+    cwd, timeout: 10000, maxBuffer: 2_000_000, windowsHide: true,
+  });
+  const { stdout: top } = await runGit(project, ['rev-parse', '--show-toplevel']).catch(() => {
+    throw new Error('当前项目没有可用的 Git 仓库，请确认 Git 已安装。');
+  });
+  const root = top.replace(/\r?\n$/, '');
+  const { stdout } = await runGit(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
+  const files = stdout.split('\0').filter(Boolean).map(entry => ({ name: entry.slice(3), status: entry.slice(0, 2) }));
+  if (file === undefined) return { root, files };
+  const entry = files.find(item => item.name === file);
+  if (!entry) throw new Error('该文件的状态已变化，请重新打开 Git 改动。');
+  const diffArgs = ['diff', '--no-ext-diff', '--no-textconv', '--no-color'];
+  const diff = args => runGit(root, args).then(({ stdout }) => stdout);
+  if (entry.status === '??') {
+    const untracked = await captureRewindFiles(root, [file]).catch(() => null);
+    if (!untracked?.length) return { untracked: '', note: '此未跟踪文件无法安全预览。' };
+    const text = await diff([...diffArgs, '--no-index', '--', '/dev/null', file]).catch(error => {
+      if (error.code === 1 && typeof error.stdout === 'string') return error.stdout;
+      throw error;
+    });
+    return { untracked: clip(text, 100000) };
+  }
+  const [staged, working] = await Promise.all([
+    entry.status[0] === ' ' ? '' : diff([...diffArgs, '--cached', '--', file]),
+    entry.status[1] === ' ' ? '' : diff([...diffArgs, '--', file]),
+  ]);
+  return { staged: clip(staged, 100000), working: clip(working, 100000) };
+}
+
 async function finishRun(run, code) {
   if (run.finishing) return;
   run.finishing = true;
@@ -557,6 +754,7 @@ async function finishRun(run, code) {
   clearTimeout(run.limit);
   await Promise.all(run.previewWrites || []);
   const written = run.items.filter(item => item.type === 'text').map(item => item.text).join('\n\n').trim();
+  if (!written && !run.failed && run.final?.trim()) run.items.push({ type: 'text', text: run.final });
   const notes = run.items.filter(item => item.type === 'note').map(item => item.text).join('\n');
   let text = (!run.failed && run.final) || written || notes;
   const failed = !run.stopped && (code !== 0 || run.failed || !text);
@@ -565,6 +763,7 @@ async function finishRun(run, code) {
   else if (failed) note = run.spawnError || run.final || ('Claude Code 未返回有效回复。' + (proc?.stderr.trim() ? '\n' + proc.stderr.trim().slice(-600) : ''));
   if (note) text = (text ? text + '\n\n' : '') + note;
   const message = { role: 'assistant', text, items: run.items.filter(item => item.type === 'tool' || item.text.trim()) };
+  if (run.checkpoint) message.checkpoint = run.checkpoint;
   if (run.checkpoint && run.editedFiles.size) {
     const files = await captureRewindFiles(session.project, run.editedFiles).catch(() => null);
     if (files?.length) message.rewind = { checkpoint: run.checkpoint, files };
@@ -588,9 +787,12 @@ async function finishRun(run, code) {
   if (!failed && !run.stopped) void notifyReplyComplete(session).catch(() => {});
   if (proc) {
     proc.run = null;
-    clearTimeout(proc.idle);
-    proc.idle = setTimeout(() => proc.child.kill(), 600_000);
-    proc.idle.unref();
+    if (procs.get(session.id) === proc) scheduleIdle(proc);
+  }
+  const next = run.queue.shift();
+  if (next) {
+    void startRun(session, next, run.queue, run.version + 1);
+    return;
   }
   setTimeout(() => {
     if (runs.get(session.id) === run) runs.delete(session.id);
@@ -614,7 +816,13 @@ function findExecutable() {
 
 const configKey = session => [session.mode, session.model, session.effort].join('|');
 
-function sendControl(proc, request) {
+function scheduleIdle(proc) {
+  clearTimeout(proc.idle);
+  proc.idle = setTimeout(() => proc.child.kill(), 600_000);
+  proc.idle.unref();
+}
+
+function sendControl(proc, request, timeoutMs = 8000) {
   return new Promise((resolve, reject) => {
     const request_id = randomUUID();
     const finish = (error, response) => {
@@ -623,10 +831,10 @@ function sendControl(proc, request) {
       if (error) reject(error);
       else resolve(response);
     };
-    const timeout = setTimeout(() => finish(new Error('Claude Code 未确认设置变更。')), 8000);
+    const timeout = setTimeout(() => finish(new Error('Claude Code 未确认请求。')), timeoutMs);
     proc.controls.set(request_id, finish);
     proc.child.stdin.write(JSON.stringify({ type: 'control_request', request_id, request }) + '\n', error => {
-      if (error) finish(new Error('无法向 Claude Code 发送设置变更。'));
+      if (error) finish(new Error('无法向 Claude Code 发送请求。'));
     });
   });
 }
@@ -640,6 +848,7 @@ async function setSessionOption(id, option, value) {
     const run = runs.get(id);
     const active = run && !run.done;
     const session = active ? run.session : await loadSession(id);
+    if (rewindingProjects.has(session.project)) throw new Error('这个项目正在回退文件。');
     const proc = procs.get(id);
     let actual = value;
     if (active && !proc) throw new Error('Claude Code 进程已结束，请稍后重试。');
@@ -712,8 +921,11 @@ async function launch(session, resume) {
   return proc;
 }
 
-async function startRun(session, body, images, resume) {
-  if (rewindingProjects.has(session.project)) throw new Error('这个项目正在撤销文件改动。');
+async function startRun(session, message, queue = [], version = 0) {
+  const resume = session.started ?? session.messages.length > 0;
+  const turn = session.messages.length;
+  session.messages.push(message);
+  session.updated = Date.now();
   let proc = procs.get(session.id);
   if (proc && proc.key !== configKey(session)) {
     proc.run = null;
@@ -721,23 +933,53 @@ async function startRun(session, body, images, resume) {
     procs.delete(session.id);
     proc = null;
   }
-  const run = { session, items: [], editPaths: new Map(), editedFiles: new Set(), version: 0, done: false, stopped: false, failed: false, final: null, streaming: null, requests: new Map(), waiters: new Set(), status: '', proc: null };
+  const run = { session, turn, queue, items: [], editPaths: new Map(), editedFiles: new Set(), version, done: false, stopped: false, failed: false, final: null, streaming: new Map(), requests: new Map(), waiters: new Set(), status: '', proc: null };
   runs.set(session.id, run);
+  clearTimeout(proc?.idle);
   try {
     await saveSession(session);
+    if (proc && procs.get(session.id) !== proc) proc = null;
     proc ??= await launch(session, resume);
+    clearTimeout(proc.idle);
+    proc.run = run;
+    run.proc = proc;
+    if (run.stopped) {
+      void finishRun(run, 0);
+      return;
+    }
+    run.limit = setTimeout(() => proc.child.kill(), 900_000);
+    const images = message.images || [];
+    const body = [message.text, ...(message.files || []).map(file => '@' + file.path)].filter(Boolean).join('\n');
+    const content = images.length
+      ? [...images.map(({ media_type, data }) => ({ type: 'image', source: { type: 'base64', media_type, data } })), ...(body ? [{ type: 'text', text: body }] : [])]
+      : body;
+    proc.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n', error => {
+      if (error && !run.finishing) {
+        run.spawnError = '无法向 Claude Code 发送消息。';
+        if (procs.get(session.id) === proc) procs.delete(session.id);
+        proc.child.kill();
+        void finishRun(run, 1);
+      }
+    });
   } catch (error) {
-    runs.delete(session.id);
-    throw error;
+    run.spawnError = error.message;
+    void finishRun(run, 1);
   }
-  clearTimeout(proc.idle);
-  proc.run = run;
-  run.proc = proc;
-  run.limit = setTimeout(() => proc.child.kill(), 900_000);
-  const content = images.length
-    ? [...images.map(({ media_type, data }) => ({ type: 'image', source: { type: 'base64', media_type, data } })), ...(body ? [{ type: 'text', text: body }] : [])]
-    : body;
-  proc.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n');
+}
+
+function queuedMessages(run) {
+  return (run?.queue || []).map(message => clip(message.text, 140) ||
+    [...(message.files || []).map(file => file.name), ...(message.images?.length ? [message.images.length + ' 张图片'] : [])].join('、'));
+}
+
+async function submitMessage(id, action) {
+  const submission = (submissions.get(id) || Promise.resolve()).catch(() => {}).then(action);
+  submissions.set(id, submission);
+  try {
+    return await submission;
+  } finally {
+    if (submissions.get(id) === submission) submissions.delete(id);
+  }
 }
 
 // ---------- 补全：@ 文件、斜杠命令 ----------
@@ -865,25 +1107,88 @@ async function projectInfo(project) {
     if (text !== null) memory.push({ scope, file, text: clip(text, 6000) });
   }
   const servers = new Map();
+  const warnings = [];
   const add = (config, scope) => {
     for (const [name, value] of Object.entries(config?.mcpServers || {})) {
+      if (!value || typeof value !== 'object' || Array.isArray(value)) continue;
       let target = '';
       try { target = value.url ? new URL(value.url).host : basename(String(value.command || '')); } catch {}
       servers.set(name, { name, scope, type: value.type || (value.url ? 'http' : 'stdio'), target });
     }
   };
-  const user = JSON.parse(await readFile(join(homedir(), '.claude.json'), 'utf8').catch(() => '{}'));
+  const readConfig = async file => {
+    try {
+      const config = JSON.parse((await readFile(file, 'utf8')).replace(/^\uFEFF/, ''));
+      if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Invalid MCP configuration');
+      return config;
+    } catch (error) {
+      if (error.code !== 'ENOENT') warnings.push('无法读取 MCP 配置 ' + file);
+      return {};
+    }
+  };
+  const [user, local, skills] = await Promise.all([
+    readConfig(join(homedir(), '.claude.json')),
+    readConfig(join(root, '.mcp.json')),
+    listSkills(root),
+  ]);
   add(user, '个人');
   add(user.projects?.[root] || user.projects?.[root.replace(/\\/g, '/')], '项目');
-  add(JSON.parse(await readFile(join(root, '.mcp.json'), 'utf8').catch(() => '{}')), '项目');
-  const live = initInfo.get(root)?.mcp || [];
-  return { memory, skills: await listSkills(root), mcp: [...servers.values()].map(item => ({ ...item, status: live.find(entry => entry.name === item.name)?.status || '' })) };
+  add(local, '项目');
+  const live = new Map((initInfo.get(root)?.mcp || []).map(entry => [entry.name, entry.status]));
+  const mcp = [...servers.values()].sort((a, b) => a.name.localeCompare(b.name))
+    .map(item => ({ ...item, status: live.get(item.name) || '' }));
+  return { memory, skills, mcp, warnings };
 }
 
 const safeName = name => basename(String(name)).replace(/[^\p{L}\p{N}._-]/gu, '_').slice(0, 80) || 'file';
 
+async function readInterface(displayedRevision) {
+  const source = await readFile(new URL('./chat.html', import.meta.url), 'utf8');
+  const revision = createHash('sha256').update(source).digest('hex');
+  if (revision === displayedRevision) return { revision };
+  return { revision, html: source.replace('__CC_INTERFACE_REVISION__', revision) };
+}
+
 async function call(name, args) {
   switch (name) {
+    case 'record_clipboard':
+      return await mutateClipboard(() => recordClipboard(args.text));
+    case 'set_clipboard_limit':
+      return await mutateClipboard(() => setClipboardLimit(args.limit));
+    case 'list_clipboard': {
+      const query = typeof args.query === 'string' ? args.query.trim() : '';
+      const search = query.toLowerCase();
+      const limit = await readClipboardLimit();
+      const recent = (await clipboardEntries()).slice(0, limit);
+      const entries = await Promise.all(recent.map(async entry => {
+        const text = await readFile(join(clipboardDirectory, entry), 'utf8').catch(error => {
+          if (error.code === 'ENOENT') return null;
+          throw error;
+        });
+        if (text === null || (search && !text.toLowerCase().includes(search))) return null;
+        return { entry, preview: clip(text, 180) };
+      }));
+      return { query, limit, count: recent.length, entries: entries.filter(Boolean) };
+    }
+    case 'read_clipboard_entry': {
+      if (!validateClipboardId(args.entry) ||
+          !(await clipboardEntries()).slice(0, await readClipboardLimit()).includes(args.entry)) throw new Error('这条剪贴板记录已过期。');
+      return { text: await readFile(join(clipboardDirectory, args.entry), 'utf8') };
+    }
+    case 'delete_clipboard_entry': {
+      if (!validateClipboardId(args.entry)) throw new Error('无效的剪贴板记录。');
+      await mutateClipboard(() => removeClipboardEntry(args.entry));
+      return {};
+    }
+    case 'delete_clipboard_entries': {
+      if (!Array.isArray(args.entries) || !args.entries.length || !args.entries.every(validateClipboardId)) throw new Error('无效的剪贴板记录。');
+      return await mutateClipboard(async () => {
+        const entries = [...new Set(args.entries)];
+        const results = await Promise.allSettled(entries.map(removeClipboardEntry));
+        const deleted = entries.filter((_, index) => results[index].status === 'fulfilled');
+        return { deleted, failed: entries.length - deleted.length };
+      });
+    }
     case 'set_project_collapsed':
       await setProjectCollapsed(args.project, args.collapsed);
       return {};
@@ -893,6 +1198,10 @@ async function call(name, args) {
       return await importNativeSession(args.id);
     case 'rewind_last_turn':
       return await rewindLastTurn(args);
+    case 'rewind_to_message':
+      return await rewindToMessage(args);
+    case 'git_review':
+      return await gitReview(args);
     case 'read_tool_image': {
       if (typeof args.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(args.id)) throw new Error('无效的会话 ID。');
       const match = typeof args.image === 'string' && /^[a-f0-9-]{36}\.(png|jpeg|gif|webp)$/i.exec(args.image);
@@ -901,7 +1210,7 @@ async function call(name, args) {
       return { mediaType: 'image/' + match[1].toLowerCase(), data: data.toString('base64') };
     }
     case 'read_interface':
-      return { html: await readFile(new URL('./chat.html', import.meta.url), 'utf8') };
+      return await readInterface(args.revision);
     case 'open_claude_code':
       return { ready: true };
     case 'list_sessions': {
@@ -921,8 +1230,12 @@ async function call(name, args) {
       };
     }
     case 'read_session': {
+      const run = runs.get(args.id);
+      if (run?.done === false) return { session: run.session, running: true, queued: queuedMessages(run) };
       const loaded = await loadSession(args.id);
-      return { session: loaded, running: runs.get(args.id)?.done === false };
+      const latest = runs.get(args.id);
+      if (latest?.done === false) return { session: latest.session, running: true, queued: queuedMessages(latest) };
+      return { session: loaded, running: false, queued: [] };
     }
     case 'set_session_option':
       return setSessionOption(args.id, args.option, args.value);
@@ -942,31 +1255,41 @@ async function call(name, args) {
       if (files.length > 5 || files.some(file => typeof file?.name !== 'string' || typeof file.data !== 'string' || file.data.length > 7_000_000)) throw new Error('一次最多 5 个文件，每个不超过约 5 MB。');
       if ((!message && !images.length && !files.length) || message.length > 32_000) throw new Error('请输入 1 到 32000 字的消息。');
       const id = args.id || randomUUID();
-      if (runs.get(id)?.done === false) throw new Error('这一会话正在回复。');
-      if (settingsChanges.has(id)) throw new Error('会话设置正在更新。');
       if (args.mode !== undefined && !modes.includes(args.mode)) throw new Error('不支持的权限模式。');
       if (args.model !== undefined && !models.includes(args.model)) throw new Error('不支持的模型。');
       if (args.effort !== undefined && !efforts.includes(args.effort)) throw new Error('不支持的思考强度。');
-      const session = args.id
-        ? await loadSession(id)
-        : { id, project: await resolveProject(args.project), title: message.slice(0, 60) || '[文件]', messages: [], started: false };
-      const resume = session.started ?? session.messages.length > 0;
-      if (args.mode !== undefined) session.mode = args.mode;
-      if (args.model !== undefined) session.model = args.model;
-      if (args.effort !== undefined) session.effort = args.effort;
-      const saved = [];
-      for (const [index, file] of files.entries()) {
-        const folder = join(uploads, id);
-        await mkdir(folder, { recursive: true });
-        const path = join(folder, Date.now() + '-' + index + '-' + safeName(file.name));
-        await writeFile(path, Buffer.from(file.data, 'base64'));
-        saved.push({ name: String(file.name).slice(0, 120), path });
-      }
-      const body = [message, ...saved.map(file => '@' + file.path)].filter(Boolean).join('\n');
-      session.messages.push({ role: 'user', text: message, ...(images.length ? { images } : {}), ...(saved.length ? { files: saved } : {}) });
-      session.updated = Date.now();
-      await startRun(session, body, images, resume);
-      return { id };
+      return submitMessage(id, async () => {
+        if (settingsChanges.has(id)) throw new Error('会话设置正在更新。');
+        const loaded = args.id
+          ? await loadSession(id)
+          : { id, project: await resolveProject(args.project), title: message.slice(0, 60) || '[文件]', messages: [], started: false };
+        if (rewindingProjects.has(loaded.project)) throw new Error('这个项目正在撤销文件改动。');
+        const saved = [];
+        if (files.length) {
+          const folder = join(uploads, id);
+          await mkdir(folder, { recursive: true });
+          for (const file of files) {
+            const path = join(folder, randomUUID() + '-' + safeName(file.name));
+            await writeFile(path, Buffer.from(file.data, 'base64'));
+            saved.push({ name: file.name.slice(0, 120), path });
+          }
+        }
+        const run = runs.get(id);
+        const session = run && (!run.done || run.session.messages.length > loaded.messages.length) ? run.session : loaded;
+        if (rewindingProjects.has(session.project)) throw new Error('这个项目正在撤销文件改动。');
+        if (settingsChanges.has(id)) throw new Error('会话设置正在更新。');
+        const turn = { role: 'user', text: message, ...(images.length ? { images } : {}), ...(saved.length ? { files: saved } : {}) };
+        if (run?.done === false) {
+          run.queue.push(turn);
+          bump(run);
+          return { id, queued: true };
+        }
+        if (args.mode !== undefined) session.mode = args.mode;
+        if (args.model !== undefined) session.model = args.model;
+        if (args.effort !== undefined) session.effort = args.effort;
+        await startRun(session, turn, [], (run?.version ?? -1) + 1);
+        return { id, queued: false };
+      });
     }
     case 'add_project': {
       const project = await resolveProject(args.project);
@@ -996,8 +1319,14 @@ async function call(name, args) {
     case 'poll_events': {
       const run = runs.get(args.id);
       if (!run) return { done: true, version: -1 };
-      if (!run.done && run.version === args.version) await waitChange(run, 1500);
-      return { done: run.done, version: run.version, status: run.status, ...(run.version === args.version ? {} : { items: run.items, pending: pendingOf(run), context: run.context }) };
+      if (!run.done && run.version === args.version && (args.turn === undefined || run.turn === args.turn)) await waitChange(run, 1500);
+      const latest = runs.get(args.id) || run;
+      const changedTurn = args.turn !== latest.turn;
+      return {
+        done: latest.done, version: latest.version, status: latest.status, turn: latest.turn, stopping: latest.stopped, queued: queuedMessages(latest),
+        ...(changedTurn ? { messages: latest.session.messages.slice(0, latest.turn + 1) } : {}),
+        ...(changedTurn || latest.version !== args.version ? { items: latest.items, pending: pendingOf(latest), context: latest.context } : {}),
+      };
     }
     case 'answer_permission': {
       const run = runs.get(args.id);
@@ -1017,21 +1346,24 @@ async function call(name, args) {
       bump(run);
       return {};
     }
-    case 'stop_message': {
+    case 'stop_message':
+    case 'stop_turn': {
+      if (name === 'stop_turn' && (!Number.isInteger(args.turn) || args.turn < 0)) throw new Error('无法识别要停止的回复。');
       const run = runs.get(args.id);
-      if (run && !run.done) {
-        run.stopped = true;
-        run.requests.clear();
-        bump(run);
-        const child = run.proc?.child;
-        child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n');
-        setTimeout(() => { if (!run.done) child?.kill(); }, 3000).unref();
-      }
-      return {};
+      if (!run || run.finishing || (name === 'stop_turn' && run.turn !== args.turn)) return { stopped: false };
+      if (run.stopped) return { stopped: true };
+      run.stopped = true;
+      run.requests.clear();
+      bump(run);
+      const child = run.proc?.child;
+      child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n');
+      setTimeout(() => { if (!run.done) child?.kill(); }, 3000).unref();
+      return { stopped: true };
     }
     case 'delete_session':
-      if (runs.get(args.id)?.done === false) throw new Error('这一会话正在回复。');
-      await loadSession(args.id);
+      if (submissions.has(args.id) || runs.get(args.id)?.done === false) throw new Error('这一会话正在处理消息。');
+      if (rewindingProjects.has((await loadSession(args.id)).project)) throw new Error('这个项目正在回退文件。');
+      if (submissions.has(args.id) || runs.get(args.id)?.done === false) throw new Error('这一会话正在处理消息。');
       procs.get(args.id)?.child.kill();
       await unlink(join(directory, args.id + '.json'));
       await rm(join(uploads, args.id), { recursive: true, force: true });
@@ -1041,6 +1373,7 @@ async function call(name, args) {
       const title = typeof args.title === 'string' ? args.title.trim().slice(0, 80) : '';
       if (!title) throw new Error('名称不能为空。');
       const session = await loadSession(args.id);
+      if (rewindingProjects.has(session.project)) throw new Error('这个项目正在回退文件。');
       session.title = title;
       await saveSession(session);
       return { title };
@@ -1065,16 +1398,16 @@ async function handle({ method, params }) {
     case 'tools/list':
       return { tools };
     case 'resources/list':
-      return { resources: [{ uri: resourceUri, name: 'Claude Code', mimeType }] };
+      return { resources: [{ uri: resourceUri, name: appName, mimeType }] };
     case 'resources/templates/list':
       return { resourceTemplates: [] };
     case 'resources/read':
-      if (params.uri !== resourceUri && !previousResourceUris.includes(params.uri)) throw new Error('Unknown resource');
+      if (params.uri !== resourceUri && !previousResourceUri.test(params.uri)) throw new Error('Unknown resource');
       return {
         contents: [{
           uri: params.uri,
           mimeType,
-          text: await readFile(new URL('./chat.html', import.meta.url), 'utf8'),
+          text: (await readInterface()).html,
           _meta: { 'openai/ui': { preferredDisplayMode: 'fullscreen', availableDisplayModes: ['inline', 'fullscreen'] } },
         }],
       };

@@ -74,5 +74,5 @@ for _ in range(30):
         break
     time.sleep(0.5)
 else:
-    raise SystemExit("The plugin is installed. Open Claude Code in Codex to start the worker.")
+    raise SystemExit("The plugin is installed. Open codex-cc in Codex to start the worker.")
 PY

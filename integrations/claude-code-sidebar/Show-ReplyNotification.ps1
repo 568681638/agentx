@@ -4,7 +4,11 @@ $appId = 'ClaudeCodeSidebar'
 $registration = "HKCU:\Software\Classes\AppUserModelId\$appId"
 if (!(Test-Path -LiteralPath $registration)) {
     New-Item -Path $registration -Force | Out-Null
-    New-ItemProperty -LiteralPath $registration -Name DisplayName -Value 'Claude Code' -PropertyType String -Force | Out-Null
+}
+$appName = $env:CC_NOTIFICATION_APP_NAME
+if (!$appName) { $appName = 'codex-cc' }
+if ((Get-ItemProperty -LiteralPath $registration).DisplayName -ne $appName) {
+    New-ItemProperty -LiteralPath $registration -Name DisplayName -Value $appName -PropertyType String -Force | Out-Null
 }
 $manager = [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime]
 $document = [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime]::new()
