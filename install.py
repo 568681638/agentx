@@ -13,6 +13,12 @@ ROOT = Path(__file__).resolve().parent
 PLUGIN = ROOT / "integrations" / "claude-code-sidebar"
 FEISHU = ROOT / "integrations" / "feishu-codex"
 FEISHU_JOB = "local.ai-agent.feishu-codex"
+SKILLS = ("feishu-cli", "remote")
+COMPONENTS = (*SKILLS, "codex-cc", "feishu-bridge")
+
+
+def codex_home():
+    return Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve()
 
 
 def executable(name, candidates=()):
@@ -49,6 +55,9 @@ def claude_executable():
 
 
 def install_plugin(codex, node, claude):
+    home = codex_home()
+    home.mkdir(parents=True, exist_ok=True)
+    codex_env = {**os.environ, "CODEX_HOME": str(home)}
     env = {
         "CC_SIDEBAR_DEFAULT_PROJECT": str(ROOT),
         "CC_SIDEBAR_CLAUDE_EXECUTABLE": claude,
@@ -63,8 +72,8 @@ def install_plugin(codex, node, claude):
         "env": env,
     }}}
     (PLUGIN / ".mcp.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-    subprocess.run([codex, "plugin", "marketplace", "add", "."], cwd=ROOT, check=True)
-    subprocess.run([codex, "plugin", "add", "claude-code-sidebar@ai-agent-local"], cwd=ROOT, check=True)
+    subprocess.run([codex, "plugin", "marketplace", "add", "."], cwd=ROOT, env=codex_env, check=True)
+    subprocess.run([codex, "plugin", "add", "claude-code-sidebar@ai-agent-local"], cwd=ROOT, env=codex_env, check=True)
 
 
 def feishu_config(owner, profile, project, codex, node):
@@ -86,7 +95,7 @@ def feishu_config(owner, profile, project, codex, node):
         "profile": profile,
         "codex": codex,
         "larkRunner": str(runner),
-        "codexHome": str(Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser().resolve()),
+        "codexHome": str(codex_home()),
         "localProject": str(project),
     }
 
@@ -126,50 +135,83 @@ def register_feishu_at_login(node):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Install the local ai-agent components for Codex.")
-    parser.add_argument("--plugin-only", action="store_true", help="Install only the Claude Code sidebar.")
+    parser = argparse.ArgumentParser(
+        description="Install the local ai-agent components for Codex.",
+        epilog="By default, install both skills and codex-cc. The Feishu bridge requires an existing "
+               "configuration or --feishu-owner and --feishu-profile.",
+    )
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--components", nargs="+", action="extend", metavar="NAME",
+                           help=f"Install only these space- or comma-separated components: {', '.join(COMPONENTS)}.")
+    selection.add_argument("--all", action="store_true", help="Install every component, including the Feishu bridge.")
+    selection.add_argument("--plugin-only", action="store_true", help="Alias for --components codex-cc.")
     parser.add_argument("--force-skills", action="store_true", help="Replace locally changed repository skill files.")
     parser.add_argument("--feishu-owner", help="Existing Feishu open_id.")
     parser.add_argument("--feishu-profile", help="Existing Lark CLI profile name.")
-    parser.add_argument("--feishu-project", type=Path, default=ROOT, help="Project directory for the Feishu bridge.")
+    parser.add_argument("--feishu-project", type=Path, help="Project directory for the Feishu bridge (default: repository root).")
     parser.add_argument("--feishu-autostart", action="store_true", help="Configure the Feishu bridge to start at login.")
     args = parser.parse_args()
     config_path = FEISHU / "config.json"
-    wants_feishu = args.feishu_owner is not None or args.feishu_profile is not None or args.feishu_autostart
+    feishu_options = (
+        args.feishu_owner is not None or args.feishu_profile is not None
+        or args.feishu_project is not None or args.feishu_autostart
+    )
+    if args.components is not None:
+        components = {name.strip() for entry in args.components for name in entry.split(",")}
+        unknown = components.difference(COMPONENTS)
+        if unknown:
+            parser.error(f"Unknown component(s): {', '.join(repr(name) for name in sorted(unknown))}. "
+                         f"Choose from {', '.join(COMPONENTS)}.")
+    elif args.all:
+        components = set(COMPONENTS)
+    elif args.plugin_only:
+        components = {"codex-cc"}
+    else:
+        # Preserve the original no-selection command and existing Feishu setup invocations.
+        components = set(COMPONENTS if feishu_options else (*SKILLS, "codex-cc"))
+
+    skills = [name for name in SKILLS if name in components]
+    install_cc = "codex-cc" in components
+    install_feishu = "feishu-bridge" in components
+    existing_bridge = install_feishu and config_path.is_file()
+    create_bridge = install_feishu and not existing_bridge
+    if args.force_skills and not skills:
+        parser.error("--force-skills requires at least one selected skill.")
+    if feishu_options and not install_feishu:
+        parser.error("Feishu options require --components feishu-bridge or --all.")
     if (args.feishu_owner is None) != (args.feishu_profile is None):
         parser.error("Provide both --feishu-owner and --feishu-profile.")
     if args.feishu_owner is not None and (not re.fullmatch(r"ou_[A-Za-z0-9_]+", args.feishu_owner) or not args.feishu_profile.strip()):
         parser.error("Provide a valid Feishu open_id and a non-empty Lark CLI profile.")
-    if wants_feishu and (args.plugin_only or sys.platform not in ("win32", "darwin")):
-        parser.error("Feishu setup requires a full install on Windows or macOS.")
-    if args.feishu_autostart and not (args.feishu_owner or config_path.is_file()):
-        parser.error("Feishu autostart requires an existing or newly configured local bridge.")
+    if install_feishu and sys.platform not in ("win32", "darwin"):
+        parser.error("Feishu setup is available on Windows and macOS.")
+    if create_bridge and not args.feishu_owner:
+        parser.error("The Feishu bridge requires an existing config.json or --feishu-owner and --feishu-profile.")
 
     try:
-        codex = codex_executable()
-        node = executable("node")
-        claude = claude_executable()
-        existing_bridge = config_path.is_file()
+        codex = codex_executable() if install_cc or create_bridge else None
+        node = executable("node") if install_cc or create_bridge or args.feishu_autostart else None
+        claude = claude_executable() if install_cc else None
         config = None
-        if args.feishu_owner and not existing_bridge:
-            config = feishu_config(args.feishu_owner, args.feishu_profile, args.feishu_project, codex, node)
-        if not args.plugin_only:
-            skill_command = [sys.executable, str(ROOT / "install-skills.py")]
+        if create_bridge:
+            config = feishu_config(args.feishu_owner, args.feishu_profile, args.feishu_project or ROOT, codex, node)
+        if skills:
+            skill_command = [sys.executable, str(ROOT / "install-skills.py"), "--skills", *skills]
             if args.force_skills:
                 skill_command.append("--force")
             subprocess.run(skill_command, cwd=ROOT, check=True)
-        install_plugin(codex, node, claude)
+        if install_cc:
+            install_plugin(codex, node, claude)
         if config is not None:
+            Path(config["codexHome"]).mkdir(parents=True, exist_ok=True)
             with config_path.open("x", encoding="utf-8") as stream:
                 stream.write(json.dumps(config, ensure_ascii=False, indent=2) + "\n")
             print(f"Created Feishu configuration: {config_path}")
-        elif existing_bridge and not args.plugin_only:
+        elif existing_bridge:
             print(f"Kept existing Feishu configuration: {config_path}")
         if args.feishu_autostart:
             register_feishu_at_login(node)
-        if not args.plugin_only and not config_path.is_file():
-            print("Feishu requires --feishu-owner and --feishu-profile. See integrations/feishu-codex/README.md.")
-        print("Installation complete. Open Claude Code in the Codex desktop app.")
+        print("Installation complete." + (" Open codex-cc in the Codex desktop app." if install_cc else ""))
     except (OSError, RuntimeError, ValueError, plistlib.InvalidFileException, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Installation failed: {error}\n")
 

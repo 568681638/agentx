@@ -1,40 +1,47 @@
 # ai-agent
 
-用这个仓库在 Windows 或 macOS 上配置 Codex 自定义技能、Claude Code 侧栏插件和飞书桥接。
+用这个仓库在 Windows 或 macOS 上配置 Codex 自定义技能、codex-cc 侧栏插件和飞书桥接。
 
-Codex 内的 Claude Code 对话插件及交接记录见 [Claude Code 集成](integrations/claude-code-sidebar/README.md)。
+codex-cc 是一个独立扩展，通过本机 Claude Code CLI 提供对话功能。[codex-cc 集成](integrations/claude-code-sidebar/README.md)
 
 ## 一键安装
 
-先安装 Python 3.9+、Node.js 24、Codex 桌面版和 Claude Code CLI。若脚本找不到 Codex 桌面版附带的 CLI，把 Codex CLI 加到 PATH。在仓库根目录运行对应命令。
+在仓库根目录运行安装器。Windows 用 `python`，macOS 用 `python3`。用 `--components` 选择模块，列表可用空格或逗号分隔。
 
 ```powershell
-python install.py
+python install.py --components remote
+python install.py --components remote codex-cc
 ```
 
 ```sh
-python3 install.py
+python3 install.py --components feishu-cli
+python3 install.py --components remote,codex-cc
 ```
 
-| 模块 | Windows | macOS |
+| 模块名 | 安装内容 | 安装依赖 |
 | --- | --- | --- |
-| Codex 技能 | 安装 `feishu-cli` 和 `remote` | 安装相同技能，SSH 使用原生 OpenSSH |
-| Claude Code 侧栏 | 生成 MCP 配置、登记市场并安装插件 | 同左 |
-| 飞书桥接 | 传入飞书身份和 profile 后生成配置，可注册 Windows 登录任务 | 传入相同参数后生成配置，可配置 macOS LaunchAgent |
+| `remote` | SSH 远程开发 Skill | Python 3.9+ |
+| `feishu-cli` | 飞书 CLI Skill | Python 3.9+ |
+| `codex-cc` | Codex 侧栏插件 | Python 3.9+、Node.js、Codex CLI、Claude Code CLI |
+| `feishu-bridge` | 飞书桥接配置，支持 Windows 计划任务或 macOS LaunchAgent | Python 3.9+、Node.js 24、Codex CLI、Lark CLI 和飞书身份配置 |
 
-只装 Claude Code 插件可加 `--plugin-only`。首次使用时，从 Codex 插件页打开 Claude Code，再用页面右上角菜单固定到侧栏。插件通过原路径读取仓库文件，安装后请保留克隆目录。
+`--all` 选择全部四个模块。首次配置飞书桥接时需提供已有 Lark CLI profile 对应的用户 `open_id` 和 profile 名称。已有桥接配置时，直接运行 `python install.py --all` 或 `python3 install.py --all` 即可。
 
-飞书桥接需要本机已有可用的 Lark CLI profile 和该应用下的用户 `open_id`。配置桥接时，把下面的参数加到对应平台的安装命令中。
+Windows 全装示例
 
 ```powershell
-python install.py --feishu-owner ou_your_open_id --feishu-profile codex-bridge --feishu-project 'C:/path/to/workspace'
+python install.py --all --feishu-owner ou_your_open_id --feishu-profile codex-bridge --feishu-project 'C:/path/to/workspace'
 ```
+
+macOS 只配置飞书桥接示例
 
 ```sh
-python3 install.py --feishu-owner ou_your_open_id --feishu-profile codex-bridge --feishu-project '/path/to/workspace'
+python3 install.py --components feishu-bridge --feishu-owner ou_your_open_id --feishu-profile codex-bridge --feishu-project '/path/to/workspace'
 ```
 
-已有桥接配置会保留。需要配置下次登录时自动启动，可加 `--feishu-autostart`。飞书 profile、通知权限和 SSH 主机登记在各自的本机环境完成。[飞书桥接](integrations/feishu-codex/README.md) · [SSH 远程开发](skills/remote/SKILL.md)
+不带任何参数时延用原来的默认组合，安装两个 Skill 和 codex-cc。`--plugin-only` 仍可用于只装 codex-cc。首次使用插件时，从 Codex 插件页打开 codex-cc，再用页面右上角菜单固定到侧栏。安装后请保留克隆目录，插件通过原路径读取文件。
+
+已有桥接配置会保留。选中飞书桥接时加 `--feishu-autostart` 可配置登录自启。飞书 profile 和 SSH 主机登记在各自的本机环境完成。[飞书桥接](integrations/feishu-codex/README.md) · [SSH 远程开发](skills/remote/SKILL.md)
 
 ## 安装 Codex 技能
 
@@ -44,7 +51,7 @@ python3 install.py --feishu-owner ou_your_open_id --feishu-profile codex-bridge 
 python install-skills.py
 ```
 
-macOS 上可用 `python3`。脚本安装 `feishu-cli` 和 `remote` 到 `$CODEX_HOME/skills`，未设置 `CODEX_HOME` 时使用 `~/.codex/skills`。如有本机修改，脚本会列出冲突。核对后可用 `--force` 更新技能源码。重新打开 Codex 或开始一段新聊天，使其加载技能。
+macOS 上可用 `python3`。脚本默认安装两个 Skill，也可用 `--skills remote` 或 `--skills feishu-cli` 单独选择。安装位置是 `$CODEX_HOME/skills`，未设置 `CODEX_HOME` 时使用 `~/.codex/skills`。如有本机修改，脚本会列出冲突。核对后可用 `--force` 更新选中的技能源码。重新打开 Codex 或开始一段新聊天，使其加载技能。
 
 ### 飞书 CLI
 

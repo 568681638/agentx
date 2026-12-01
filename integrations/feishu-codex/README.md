@@ -2,17 +2,17 @@
 
 ## 在 Windows 或 macOS 安装
 
-1. 安装 Node.js 24、Codex 桌面版和仓库根目录的两个自定义技能。打开 Codex 并登录，再添加希望在飞书访问的本机项目。
+1. 安装 Node.js 24 和 Codex 桌面版。打开 Codex 并登录，再添加希望在飞书访问的本机项目。需要继续有 SSH 绑定的聊天时，额外安装 `remote` Skill。
 2. 安装 `npm install -g @larksuite/cli@1.0.100`。在飞书开放平台启用已有应用的机器人和长连接事件接收，订阅 `im.message.receive_v1`。应用需要能接收私聊消息、发送和回复消息。历史导入还会用到消息读取、编辑、转发和附件操作，按实际使用功能配置权限。
 3. 用 `lark-cli profile add --help` 查看如何为已有应用创建命名 profile。将 App Secret 通过 `--app-secret-stdin` 交给 CLI 保存。使用该应用下允许操作机器人的个人 `open_id` 作为 `Owner`。
 4. 从仓库根目录运行对应平台的命令。填入用户 `open_id`，以及上一步创建的 profile 名称和普通聊天使用的本机目录。
 
 ```powershell
-python install.py --feishu-owner ou_your_open_id --feishu-profile codex-bridge --feishu-project 'C:/path/to/workspace'
+python install.py --components feishu-bridge --feishu-owner ou_your_open_id --feishu-profile codex-bridge --feishu-project 'C:/path/to/workspace'
 ```
 
 ```sh
-python3 install.py --feishu-owner ou_your_open_id --feishu-profile codex-bridge --feishu-project '/path/to/workspace'
+python3 install.py --components feishu-bridge --feishu-owner ou_your_open_id --feishu-profile codex-bridge --feishu-project '/path/to/workspace'
 ```
 
 已有 `config.json` 会保留。也可复制 `config.example.json` 后手工填写。运行 `node integrations/feishu-codex/bridge.mjs --check` 检查本机 Codex App Server、项目和聊天。`--smoke` 可进一步检查 Codex 推理。这两项检查都无需发送飞书消息。
@@ -21,7 +21,7 @@ python3 install.py --feishu-owner ou_your_open_id --feishu-profile codex-bridge 
 
 ## 登录自启
 
-在对应平台的安装命令中加 `--feishu-autostart`。已有桥接配置时，可单独传此参数。
+在对应平台的安装命令中加 `--feishu-autostart`。已有桥接配置时，可只传 `--components feishu-bridge --feishu-autostart`。
 
 - Windows 注册 `Codex Feishu Bridge` 计划任务。可用 `Start-ScheduledTask -TaskName 'Codex Feishu Bridge'` 在当前登录中启动。
 - macOS 安装当前用户的 LaunchAgent。下次登录时自动启动，也可在确认前台实例已停止后，用下面的命令在当前登录中加载。
