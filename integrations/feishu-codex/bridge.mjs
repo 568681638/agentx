@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { randomUUID, createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, renameSync, appendFileSync, unlinkSync } from 'node:fs';
-import { resolve, join } from 'node:path';
+import { resolve, join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -21,7 +21,11 @@ const save = () => {
   renameSync(temporaryState, stateFile);
 };
 const report = detail => appendFileSync(localFile('bridge.log'), new Date().toISOString() + ' ' + detail + '\n');
-const normalize = path => resolve(path.replace(/^\\\\\?\\/, '')).toLowerCase();
+const onWindows = process.platform === 'win32';
+const normalize = path => onWindows
+  ? resolve(path.replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/, '')).toLowerCase()
+  : resolve(path);
+const inRoot = (path, root) => path === root || path?.startsWith(root.endsWith(sep) ? root : root + sep);
 const bindingRoots = ['remote', 'claude'].map(name => join(config.codexHome, 'skills', name));
 const app = spawn(config.codex, ['app-server', '--stdio'], {
   env: { ...process.env, CODEX_HOME: config.codexHome },
@@ -141,7 +145,7 @@ async function projects() {
       const key = assignments[thread.id]?.projectId ?? row?.project_id;
       const project = key
         ? [...groups.values()].find(group => matchesProject(group, key))
-        : roots.find(root => cwd === root.path || cwd?.startsWith(root.path + '\\'))?.group;
+        : roots.find(root => inRoot(cwd, root.path))?.group;
       project?.threads.push({ ...thread, desktopTitle: row?.name || row?.title });
     }
     cursor = result.nextCursor;
@@ -695,10 +699,11 @@ async function runTurn(chat, text, topic) {
     if (!text) return send(chat, '已新建普通聊天。直接发消息即可。');
   }
   const remote = binding(threadId);
+  const runner = onWindows ? 'Invoke-Remote.ps1' : 'python3 scripts/remote.py run from the skill directory';
   const target = remote
     ? 'This thread is bound to SSH host ' + remote.remote + ' and directory ' + remote.directory +
       '. Follow the SSH skill at ' + remote.skill +
-      '. Use Invoke-Remote.ps1 with this thread ID in CODEX_THREAD_ID for repository operations.\n\n'
+      '. Use ' + runner + ' with this thread ID in CODEX_THREAD_ID for repository operations.\n\n'
     : '';
 
   let finish;

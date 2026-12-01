@@ -14,7 +14,10 @@ param(
     [string] $User,
 
     [ValidateRange(1,65535)]
-    [int] $Port
+    [int] $Port,
+
+    [ValidatePattern('^/[^\x00\r\n]*$')]
+    [string] $DefaultDirectory
 )
 $ErrorActionPreference = 'Stop'
 $hostDir = Join-Path $PSScriptRoot '../hosts'
@@ -36,4 +39,5 @@ if (Test-Path -LiteralPath $entryPath) { throw "Alias already exists: $Remote" }
 $entry = [ordered]@{ sshHost = $SshHost }
 if ($User) { $entry.user = $User }
 if ($Port) { $entry.port = $Port }
+if ($DefaultDirectory) { $entry.defaultDirectory = $DefaultDirectory }
 [IO.File]::WriteAllText($entryPath, ($entry | ConvertTo-Json), [Text.UTF8Encoding]::new($false))

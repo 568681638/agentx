@@ -1,20 +1,21 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, createReadStream } from 'node:fs';
 import { once } from 'node:events';
-import { access, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
-const resourceUri = 'ui://claude-code/chat-v4.html';
-const previousResourceUris = ['ui://claude-code/chat.html', 'ui://claude-code/chat-v2.html', 'ui://claude-code/chat-v3.html'];
+const resourceUri = 'ui://claude-code/chat-v6.html';
+const previousResourceUris = ['ui://claude-code/chat.html', 'ui://claude-code/chat-v2.html', 'ui://claude-code/chat-v3.html', 'ui://claude-code/chat-v4.html', 'ui://claude-code/chat-v5.html'];
 const mimeType = 'text/html;profile=mcp-app';
 const directory = join(process.env.LOCALAPPDATA || homedir(), 'ClaudeCodeSidebar', 'sessions');
 const projectsFile = join(directory, '..', 'projects.json');
 const namesFile = join(directory, '..', 'project-names.json');
+const layoutFile = join(directory, '..', 'project-layout.json');
 const uploads = join(directory, '..', 'uploads');
 const modes = ['manual', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions'];
 const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
@@ -22,28 +23,40 @@ const models = ['', 'sonnet', 'opus', 'haiku'];
 const efforts = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
 const runs = new Map();
 const procs = new Map();
+const sessionWrites = new Map();
+const settingsChanges = new Set();
 const rewindingProjects = new Set();
 const fileEditTools = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 const sdkCheckpointEnvironment = () => ({ ...process.env, CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: 'true' });
 const exec = promisify(execFile);
 const initInfo = new Map();
 const fileCache = new Map();
+const icons = [{
+  src: 'data:image/png;base64,' + await readFile(new URL('./assets/claude-code.png', import.meta.url), 'base64'),
+  mimeType: 'image/png',
+  sizes: ['64x64'],
+}];
 const tools = [
   {
     name: 'open_claude_code',
     title: 'Claude Code',
     description: 'Open the local Claude Code chat workspace.',
+    icons,
     inputSchema: { type: 'object', properties: {} },
     _meta: { ui: { resourceUri }, 'openai/ui': { entrypoints: [{ type: 'global' }] } },
   },
   ...[
     ['list_sessions', {}],
+    ['set_project_collapsed', { project: { type: 'string' }, collapsed: { type: 'boolean' } }],
+    ['list_native_sessions', { query: { type: 'string' } }],
+    ['import_native_session', { id: { type: 'string' } }],
     ['read_interface', {}],
     ['read_tool_image', { id: { type: 'string' }, image: { type: 'string' } }],
     ['mark_session_read', { id: { type: 'string' }, completedAt: { type: 'number' } }],
     ['rewind_last_turn', { id: { type: 'string' }, checkpoint: { type: 'string' }, confirm: { type: 'boolean' } }],
     ['read_session', { id: { type: 'string' } }],
     ['send_message', { id: { type: 'string' }, project: { type: 'string' }, message: { type: 'string' }, images: { type: 'array' }, files: { type: 'array' }, mode: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string' } }],
+    ['set_session_option', { id: { type: 'string' }, option: { enum: ['mode', 'model', 'effort'] }, value: { type: 'string' } }],
     ['answer_permission', { id: { type: 'string' }, request: { type: 'string' }, allow: { type: 'boolean' }, always: { type: 'boolean' }, answers: { type: 'object' } }],
     ['add_project', { project: { type: 'string' } }],
     ['remove_project', { project: { type: 'string' } }],
@@ -70,17 +83,126 @@ async function loadSession(id) {
 }
 
 async function saveSession(session) {
-  await mkdir(directory, { recursive: true });
   const target = join(directory, session.id + '.json');
-  const temporary = target + '.' + randomUUID() + '.tmp';
-  await writeFile(temporary, JSON.stringify(session), 'utf8');
-  await rename(temporary, target);
+  const data = JSON.stringify(session);
+  const write = (sessionWrites.get(session.id) || Promise.resolve()).catch(() => {}).then(async () => {
+    await mkdir(directory, { recursive: true });
+    const temporary = target + '.' + randomUUID() + '.tmp';
+    await writeFile(temporary, data, 'utf8');
+    await rename(temporary, target);
+  });
+  sessionWrites.set(session.id, write);
+  try {
+    await write;
+  } finally {
+    if (sessionWrites.get(session.id) === write) sessionWrites.delete(session.id);
+  }
 }
 
 async function allSessions() {
   await mkdir(directory, { recursive: true });
   const names = await readdir(directory);
   return (await Promise.all(names.filter(name => name.endsWith('.json')).map(name => loadSession(name.slice(0, -5)).catch(() => null)))).filter(Boolean);
+}
+
+const nativeIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+
+async function nativeSessionFiles() {
+  const root = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
+  const projects = await readdir(root, { withFileTypes: true }).catch(error => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  });
+  const files = await Promise.all(projects.filter(entry => entry.isDirectory()).map(async entry => {
+    const folder = join(root, entry.name);
+    const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
+    return Promise.all(entries.filter(item => item.isFile() && item.name.endsWith('.jsonl') &&
+      nativeIdPattern.test(basename(item.name, '.jsonl'))).map(async item => {
+      const path = join(folder, item.name);
+      const info = await stat(path).catch(() => null);
+      return info?.size ? { id: basename(item.name, '.jsonl'), path, updated: info.mtimeMs } : null;
+    }));
+  }));
+  return files.flat().filter(Boolean).sort((a, b) => b.updated - a.updated);
+}
+
+async function readNativeChat(file, summary = false) {
+  const input = createReadStream(file.path, { encoding: 'utf8' });
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  const messages = [];
+  let firstPrompt = '';
+  let title = '';
+  let project = '';
+  try {
+    for await (const line of lines) {
+      let entry;
+      try { entry = JSON.parse(line); } catch { continue; }
+      if (!entry || entry.isSidechain || entry.sessionId !== file.id) continue;
+      if (entry.type === 'custom-title' && typeof entry.customTitle === 'string') title = entry.customTitle;
+      if (entry.type !== 'user' && entry.type !== 'assistant') continue;
+      if (entry.isMeta || entry.isVisibleInTranscriptOnly || entry.toolUseResult || entry.message?.role !== entry.type) continue;
+      const content = entry.message.content;
+      const text = (typeof content === 'string' ? content : Array.isArray(content)
+        ? content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n\n') : '').trim();
+      if (!text || /^<(?:local-command-|command-name>|system-reminder>)/.test(text)) continue;
+      if (!project && typeof entry.cwd === 'string' && isAbsolute(entry.cwd)) project = entry.cwd;
+      if (entry.type === 'user' && !firstPrompt) firstPrompt = text.replace(/\s+/g, ' ').slice(0, 80);
+      if (summary && firstPrompt && project) break;
+      if (!summary) messages.push({ role: entry.type, text });
+    }
+  } finally {
+    lines.close();
+    input.destroy();
+  }
+  return firstPrompt && project ? { id: file.id, title: title.trim().slice(0, 80) || firstPrompt, project, updated: file.updated, messages } : null;
+}
+
+async function listNativeSessions(query) {
+  const installed = new Set(await readdir(directory).catch(error => {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }));
+  const term = typeof query === 'string' ? query.trim().toLowerCase().slice(0, 200) : '';
+  const sessions = [];
+  const seen = new Set();
+  for (const file of await nativeSessionFiles()) {
+    if (installed.has(file.id + '.json') || seen.has(file.id)) continue;
+    seen.add(file.id);
+    const chat = await readNativeChat(file, true).catch(() => null);
+    if (!chat || ![chat.title, chat.project, chat.id].some(value => value.toLowerCase().includes(term))) continue;
+    if (sessions.length === 80) return { sessions, hasMore: true };
+    const { messages, ...entry } = chat;
+    sessions.push(entry);
+  }
+  return { sessions, hasMore: false };
+}
+
+async function importNativeSession(id) {
+  if (typeof id !== 'string' || !nativeIdPattern.test(id)) throw new Error('无效的会话 ID。');
+  const existing = await loadSession(id).catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (existing) return { id, imported: false };
+  const file = (await nativeSessionFiles()).find(entry => entry.id === id);
+  if (!file) throw new Error('找不到这条本机 Claude Code 会话。');
+  const chat = await readNativeChat(file);
+  if (!chat?.messages.length) throw new Error('这条会话没有可导入的对话。');
+  chat.project = await resolveProject(chat.project);
+  chat.started = true;
+  await mkdir(directory, { recursive: true });
+  const target = join(directory, id + '.json');
+  const temporary = target + '.' + randomUUID() + '.tmp';
+  await writeFile(temporary, JSON.stringify(chat), 'utf8');
+  try {
+    await link(temporary, target);
+    return { id, imported: true };
+  } catch (error) {
+    if (error.code === 'EEXIST') return { id, imported: false };
+    throw error;
+  } finally {
+    await unlink(temporary);
+  }
 }
 
 async function readProjects() {
@@ -96,38 +218,65 @@ async function readNames() {
   try { return JSON.parse(await readFile(namesFile, 'utf8')); } catch { return {}; }
 }
 
+async function readCollapsedProjects() {
+  try {
+    const value = JSON.parse(await readFile(layoutFile, 'utf8'));
+    return Array.isArray(value) ? value.filter(project => typeof project === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+let layoutWrite = Promise.resolve();
+function setProjectCollapsed(project, collapsed) {
+  if (typeof project !== 'string' || !isAbsolute(project) || typeof collapsed !== 'boolean') throw new Error('无效的项目折叠状态。');
+  const update = layoutWrite.then(async () => {
+    const projects = new Set(await readCollapsedProjects());
+    if (collapsed) projects.add(project);
+    else projects.delete(project);
+    await mkdir(directory, { recursive: true });
+    const temporary = layoutFile + '.' + randomUUID() + '.tmp';
+    try {
+      await writeFile(temporary, JSON.stringify([...projects]), 'utf8');
+      await rename(temporary, layoutFile);
+    } finally {
+      await unlink(temporary).catch(() => {});
+    }
+  });
+  layoutWrite = update.catch(() => {});
+  return update;
+}
+
 // 在本机弹出系统的文件夹选择器；取消返回空，不支持的平台抛错，页面会退回到手动输入。
 let picking = null;
 function pickFolder() {
   picking ??= new Promise((resolve, reject) => {
     let command, args;
     if (process.platform === 'win32') {
-      const script = [
-        '[Console]::OutputEncoding = [Text.Encoding]::UTF8',
-        'Add-Type -AssemblyName System.Windows.Forms',
-        '$owner = New-Object System.Windows.Forms.Form',
-        '$owner.TopMost = $true; $owner.ShowInTaskbar = $false; $owner.StartPosition = "Manual"; $owner.Location = New-Object System.Drawing.Point(-3000, -3000); $owner.Size = New-Object System.Drawing.Size(1, 1)',
-        '$owner.Show()',
-        '$dialog = New-Object System.Windows.Forms.FolderBrowserDialog',
-        '$dialog.Description = "选择项目文件夹"; $dialog.ShowNewFolderButton = $true',
-        'if ($dialog.ShowDialog($owner) -eq "OK") { [Console]::Out.Write($dialog.SelectedPath) }',
-        '$owner.Close()',
-      ].join('\n');
       command = 'powershell.exe';
-      args = ['-NoProfile', '-STA', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')];
+      args = ['-NoProfile', '-STA', '-NonInteractive', '-File', fileURLToPath(new URL('./Pick-ProjectFolder.ps1', import.meta.url)), '-Title', '选择项目文件夹'];
     } else if (process.platform === 'darwin') {
-      command = 'osascript';
+      command = '/usr/bin/osascript';
       args = ['-e', 'POSIX path of (choose folder with prompt "选择项目文件夹")'];
     } else {
       command = 'zenity';
       args = ['--file-selection', '--directory', '--title=选择项目文件夹'];
     }
-    const child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const child = spawn(command, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '';
+    let errors = '';
     child.stdout.setEncoding('utf8').on('data', chunk => { out += chunk; });
+    child.stderr.setEncoding('utf8').on('data', chunk => { errors = (errors + chunk).slice(-500); });
     child.on('error', () => reject(new Error('无法打开文件夹选择器。')));
-    child.on('close', () => resolve(out.trim() || null));
-    setTimeout(() => child.kill(), 600_000).unref();
+    const timer = setTimeout(() => child.kill(), 600_000);
+    timer.unref();
+    child.on('close', code => {
+      clearTimeout(timer);
+      const cancelled = process.platform === 'darwin' ? errors.includes('(-128)') : process.platform !== 'win32' && code === 1;
+      if (cancelled) resolve(null);
+      else if (code === 0) resolve(out.trim() || null);
+      else reject(new Error('无法打开文件夹选择器。'));
+    });
   }).finally(() => { picking = null; });
   return picking;
 }
@@ -443,7 +592,9 @@ async function finishRun(run, code) {
     proc.idle = setTimeout(() => proc.child.kill(), 600_000);
     proc.idle.unref();
   }
-  setTimeout(() => runs.delete(session.id), 300_000).unref();
+  setTimeout(() => {
+    if (runs.get(session.id) === run) runs.delete(session.id);
+  }, 300_000).unref();
 }
 
 let executable;
@@ -463,20 +614,71 @@ function findExecutable() {
 
 const configKey = session => [session.mode, session.model, session.effort].join('|');
 
+function sendControl(proc, request) {
+  return new Promise((resolve, reject) => {
+    const request_id = randomUUID();
+    const finish = (error, response) => {
+      clearTimeout(timeout);
+      proc.controls.delete(request_id);
+      if (error) reject(error);
+      else resolve(response);
+    };
+    const timeout = setTimeout(() => finish(new Error('Claude Code 未确认设置变更。')), 8000);
+    proc.controls.set(request_id, finish);
+    proc.child.stdin.write(JSON.stringify({ type: 'control_request', request_id, request }) + '\n', error => {
+      if (error) finish(new Error('无法向 Claude Code 发送设置变更。'));
+    });
+  });
+}
+
+async function setSessionOption(id, option, value) {
+  const allowed = { mode: modes, model: models, effort: efforts };
+  if (!Object.hasOwn(allowed, option) || !allowed[option].includes(value)) throw new Error('不支持的会话设置。');
+  if (settingsChanges.has(id)) throw new Error('会话设置正在更新。');
+  settingsChanges.add(id);
+  try {
+    const run = runs.get(id);
+    const active = run && !run.done;
+    const session = active ? run.session : await loadSession(id);
+    const proc = procs.get(id);
+    let actual = value;
+    if (active && !proc) throw new Error('Claude Code 进程已结束，请稍后重试。');
+    if (proc && proc.key === configKey(session)) {
+      const request = {
+        mode: { subtype: 'set_permission_mode', mode: value === 'manual' ? 'default' : value },
+        model: { subtype: 'set_model', model: value || 'default' },
+        effort: { subtype: 'apply_flag_settings', settings: { effortLevel: value || null } },
+      }[option];
+      const applied = await sendControl(proc, request);
+      if (option === 'mode') actual = applied?.mode === 'default' ? 'manual' : (applied?.mode ?? value);
+    } else if (active) {
+      throw new Error('Claude Code 进程正在启动，请稍后重试。');
+    }
+    const previousKey = configKey(session);
+    session[option] = actual;
+    if (option === 'model') delete session.resolved;
+    if (proc?.key === previousKey) proc.key = configKey(session);
+    await saveSession(session);
+    return { mode: session.mode, model: session.model, effort: session.effort, resolved: session.resolved };
+  } finally {
+    settingsChanges.delete(id);
+  }
+}
+
 // 每个会话常驻一个 CLI 进程，连续对话复用它，省去重复启动和重建缓存的时间。
 async function launch(session, resume) {
   await mkdir(uploads, { recursive: true });
   const mode = modes.includes(session.mode) ? session.mode : 'manual';
   const args = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-    '--permission-prompt-tool', 'stdio', '--permission-mode', mode, '--replay-user-messages',
+    '--permission-prompt-tool', 'stdio', '--permission-mode', mode, '--allow-dangerously-skip-permissions', '--replay-user-messages',
     ...(models.includes(session.model) && session.model ? ['--model', session.model] : []),
     ...(efforts.includes(session.effort) && session.effort ? ['--effort', session.effort] : []),
     ...(resume ? ['--resume', session.id] : ['--session-id', session.id]),
     '--add-dir', uploads,
   ];
   const child = spawn(await findExecutable(), args, { cwd: session.project, env: sdkCheckpointEnvironment(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  const proc = { child, key: configKey(session), run: null, stderr: '', cost: 0, idle: null };
+  const proc = { child, key: configKey(session), run: null, stderr: '', cost: 0, idle: null, controls: new Map() };
   child.stderr.setEncoding('utf8').on('data', chunk => { proc.stderr = (proc.stderr + chunk).slice(-4000); });
   child.stdin.on('error', () => {});
   let closed = false;
@@ -484,6 +686,7 @@ async function launch(session, resume) {
     if (closed) return;
     closed = true;
     clearTimeout(proc.idle);
+    for (const finish of proc.controls.values()) finish(new Error('Claude Code 已退出，设置变更未确认。'));
     if (procs.get(session.id) === proc) procs.delete(session.id);
     const run = proc.run;
     proc.run = null;
@@ -495,8 +698,15 @@ async function launch(session, resume) {
   child.on('error', () => close(1, '无法启动本机 Claude Code CLI。'));
   child.on('close', code => close(code));
   createInterface({ input: child.stdout.setEncoding('utf8') }).on('line', line => {
-    if (!proc.run) return;
-    try { ingest(proc, JSON.parse(line)); } catch {}
+    try {
+      const event = JSON.parse(line);
+      if (event.type === 'control_response') {
+        const { subtype, request_id, response, error } = event.response;
+        proc.controls.get(request_id)?.(subtype === 'success' ? null : new Error(error || 'Claude Code 拒绝了设置变更。'), response);
+      } else if (proc.run) {
+        ingest(proc, event);
+      }
+    } catch {}
   });
   procs.set(session.id, proc);
   return proc;
@@ -674,6 +884,13 @@ const safeName = name => basename(String(name)).replace(/[^\p{L}\p{N}._-]/gu, '_
 
 async function call(name, args) {
   switch (name) {
+    case 'set_project_collapsed':
+      await setProjectCollapsed(args.project, args.collapsed);
+      return {};
+    case 'list_native_sessions':
+      return await listNativeSessions(args.query);
+    case 'import_native_session':
+      return await importNativeSession(args.id);
     case 'rewind_last_turn':
       return await rewindLastTurn(args);
     case 'read_tool_image': {
@@ -695,6 +912,7 @@ async function call(name, args) {
       return {
         defaultProject,
         projects,
+        collapsedProjects: await readCollapsedProjects(),
         names: await readNames(),
         sessions: await Promise.all(sessions.sort((a, b) => b.updated - a.updated).map(async ({ id, title, project, updated, mode, completedAt }) => {
           const readAt = completedAt && Number(await readFile(join(uploads, id, 'read-at'), 'utf8').catch(() => '0'));
@@ -706,6 +924,8 @@ async function call(name, args) {
       const loaded = await loadSession(args.id);
       return { session: loaded, running: runs.get(args.id)?.done === false };
     }
+    case 'set_session_option':
+      return setSessionOption(args.id, args.option, args.value);
     case 'mark_session_read': {
       const session = await loadSession(args.id);
       if (!session.completedAt || session.completedAt !== args.completedAt) return { marked: false };
@@ -723,6 +943,7 @@ async function call(name, args) {
       if ((!message && !images.length && !files.length) || message.length > 32_000) throw new Error('请输入 1 到 32000 字的消息。');
       const id = args.id || randomUUID();
       if (runs.get(id)?.done === false) throw new Error('这一会话正在回复。');
+      if (settingsChanges.has(id)) throw new Error('会话设置正在更新。');
       if (args.mode !== undefined && !modes.includes(args.mode)) throw new Error('不支持的权限模式。');
       if (args.model !== undefined && !models.includes(args.model)) throw new Error('不支持的模型。');
       if (args.effort !== undefined && !efforts.includes(args.effort)) throw new Error('不支持的思考强度。');
@@ -838,7 +1059,7 @@ async function call(name, args) {
 async function handle({ method, params }) {
   switch (method) {
     case 'initialize':
-      return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'claude-code-sidebar', version: '0.5.0' } };
+      return { protocolVersion: params.protocolVersion, capabilities: { tools: {}, resources: {} }, serverInfo: { name: 'claude-code-sidebar', version: '0.5.0', icons } };
     case 'ping':
       return {};
     case 'tools/list':

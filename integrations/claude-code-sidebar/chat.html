@@ -7,6 +7,14 @@
   :root { color-scheme: light dark; font: 14px/1.55 system-ui, sans-serif; --base:#fbfaf8; --panel:#f3f1ed; --ink:#24211e; --muted:#6c655e; --line:#e3ddd5; --accent:#a84f36; --soft:#f4e5de; --hover:#ebe7e1; }
   @media(prefers-color-scheme:dark) { :root { --base:#22201e; --panel:#292623; --ink:#f2ede7; --muted:#b8ada3; --line:#453f3a; --accent:#db927a; --soft:#412f29; --hover:#34302c; } }
   * { box-sizing:border-box; }
+  :root { scrollbar-color:light-dark(#91847a, #817268) transparent; }
+  :is(#messages, #prompt, #tree, #import-results, #menu, #pop, #info .panel,
+      .rewind-review ul, .fold[data-open=true] > :first-child, .tablewrap, .diff, .perm .plan, .image-stage, pre) {
+    scrollbar-width:thin;
+  }
+  @media (forced-colors:active) {
+    :root { scrollbar-color:auto; }
+  }
   [hidden] { display:none !important; }
   body { margin:0; height:100vh; display:grid; grid-template-columns:minmax(190px,264px) minmax(0,1fr); color:var(--ink); background:var(--base); }
   button, input, select, textarea { font:inherit; color:inherit; border-radius:8px; }
@@ -23,9 +31,23 @@
   #tree { flex:1; overflow:auto; min-height:0; }
   .foot { padding-top:6px; border-top:1px solid var(--line); }
   .foot button { width:100%; text-align:left; color:var(--muted); font-size:12px; }
+  #import-dialog { width:min(620px,90vw); }
+  #import-dialog header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  #import-query { width:100%; margin:10px 0 6px; padding:8px 10px; border:1px solid var(--line); background:var(--base); }
+  #import-results { max-height:52vh; overflow:auto; }
+  #import-results button { display:grid; gap:2px; width:100%; padding:8px; text-align:left; }
+  #import-results button:hover { background:var(--hover); }
+  #import-results button span, #import-results button small { overflow-wrap:anywhere; }
+  #import-status { margin:4px 0; color:var(--muted); }
   .group { margin-bottom:8px; }
   .gh, .row { display:flex; align-items:center; border-radius:8px; }
   .gh { color:var(--muted); font-size:12px; font-weight:600; letter-spacing:.02em; }
+  .gh[data-current=true] { color:var(--ink); }
+  .gh:hover { background:var(--hover); }
+  .gh .chevron { flex:none; width:12px; height:12px; color:var(--muted); }
+  .gh [aria-expanded=true] .chevron { transform:rotate(90deg); }
+  .gh .project-count { flex:none; padding:0 3px; font-weight:400; }
+  .project-sessions { margin:2px 0 0 14px; padding-inline-start:8px; border-inline-start:1px solid var(--line); }
   .gh .name { flex:1; min-width:0; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 6px; color:inherit; }
   .gh .name:hover { color:var(--ink); }
   .act { color:var(--muted); display:inline-flex; align-items:center; }
@@ -75,9 +97,26 @@
   article .shots img { display:block; max-height:160px; max-width:240px; border-radius:8px; border:1px solid var(--line); }
   .tool-images { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr)); gap:12px; padding:8px 12px 12px; }
   .tool-images img { display:block; max-width:100%; max-height:380px; object-fit:contain; border:1px solid var(--line); border-radius:8px; }
+  .tool-images .preview-thumb { display:block; max-width:100%; padding:0; cursor:zoom-in; }
+  .preview-thumb:hover img { border-color:var(--accent); }
   .tool-images figure { min-width:0; margin:0; }
   .tool-images figcaption { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
   .tool-images .preview-unavailable { grid-column:1 / -1; }
+  #image-viewer { width:min(1180px,calc(100% - 24px)); height:min(860px,calc(100% - 24px)); max-width:none; max-height:none; color:var(--ink); background:var(--base); border:1px solid var(--line); border-radius:14px; padding:0; }
+  #image-viewer::backdrop { background:#000a; }
+  .image-viewer-layout { display:grid; grid-template-rows:auto minmax(0,1fr) auto; height:100%; }
+  .image-viewer-header, .image-viewer-nav { display:flex; align-items:center; gap:10px; padding:8px 12px; }
+  .image-viewer-header { border-bottom:1px solid var(--line); }
+  .image-viewer-header strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .image-viewer-header button, .image-viewer-nav button { border:1px solid var(--line); white-space:nowrap; }
+  .image-viewer-header button:hover:enabled, .image-viewer-nav button:hover:enabled { background:var(--hover); }
+  .image-stage { display:flex; align-items:center; justify-content:center; overflow:hidden; background:var(--panel); }
+  .image-stage img { display:block; max-width:100%; max-height:100%; margin:auto; cursor:zoom-in; }
+  .image-stage[data-actual=true] { display:block; overflow:auto; }
+  .image-stage[data-actual=true] img { max-width:none; max-height:none; cursor:zoom-out; }
+  .image-viewer-nav { justify-content:center; border-top:1px solid var(--line); }
+  .image-viewer-nav button { display:grid; place-items:center; width:34px; height:34px; }
+  #image-prev .ico { transform:rotate(180deg); }
   .chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
   .chip { display:inline-flex; align-items:center; gap:5px; max-width:100%; padding:2px 8px; border:1px solid var(--line); border-radius:8px; background:var(--base); font-size:12px; }
   .chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -174,11 +213,10 @@
   .thumb { position:relative; }
   .thumb img { display:block; max-height:72px; max-width:120px; border-radius:8px; border:1px solid var(--line); }
   .thumb button { position:absolute; top:-6px; right:-6px; width:18px; height:18px; padding:0; line-height:16px; border-radius:50%; background:var(--ink); color:var(--base); font-size:11px; }
-  .prompt-row { display:flex; align-items:flex-start; gap:8px; }
-  .prompt-row textarea { display:block; flex:1; min-width:0; min-height:56px; max-height:35vh; resize:none; border:0; outline:0; background:transparent; padding:6px 8px; }
-  .bar { display:flex; align-items:center; gap:4px; padding:2px 2px 0; }
+  #prompt { display:block; width:100%; min-height:56px; max-height:35vh; resize:none; border:0; outline:0; background:transparent; padding:6px 8px; }
+  .bar { display:flex; align-items:center; gap:4px; padding:4px 2px 0; }
   .bar .spacer { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; text-align:right; padding-right:4px; }
-  .pick { display:inline-flex; align-items:center; gap:3px; color:var(--muted); font-size:13px; padding:4px 8px; max-width:190px; white-space:nowrap; }
+  .pick { display:inline-flex; align-items:center; gap:3px; color:var(--muted); font-size:13px; padding:4px 8px; min-width:0; max-width:190px; white-space:nowrap; }
   .pick span { overflow:hidden; text-overflow:ellipsis; }
   .pick .ico { width:12px; height:12px; }
   .pick:hover:enabled, .pick[aria-expanded=true] { color:var(--ink); background:var(--hover); }
@@ -193,9 +231,15 @@
   #menu .ico { width:14px; height:14px; color:var(--accent); }
   #menu .danger, #menu .danger small { color:var(--accent); }
   #menu hr { border:0; border-top:1px solid var(--line); margin:4px 2px; }
-  #send, #stop { border-radius:50%; width:30px; height:30px; padding:0; font-weight:700; flex:none; }
+  .composer-action { display:grid; place-items:center; flex:none; width:34px; height:34px; margin-inline-start:auto; padding:0; border:1px solid transparent; border-radius:11px; }
+  .composer-action .ico { width:18px; height:18px; stroke-width:2; }
+  .composer-action:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   #send { background:var(--ink); color:var(--base); }
-  #stop { background:var(--accent); color:var(--base); }
+  #send:hover:enabled { opacity:.82; }
+  #send:disabled { opacity:1; background:var(--hover); color:var(--muted); }
+  #stop { background:var(--base); color:var(--ink); border-color:var(--line); }
+  #stop:hover { background:var(--hover); }
+  #stop .ico { fill:currentColor; stroke:none; }
   #pop { position:absolute; left:0; right:0; bottom:calc(100% + 6px); max-height:260px; overflow:auto; padding:4px; background:var(--base); border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.18); z-index:5; }
   #pop button { display:flex; gap:10px; width:100%; text-align:left; padding:5px 10px; }
   #pop button[aria-selected=true] { background:var(--soft); }
@@ -217,7 +261,7 @@
   <datalist id="known"></datalist>
   <input id="search" type="search" aria-label="搜索会话" placeholder="搜索会话">
   <div id="tree" aria-label="项目和会话"></div>
-  <div class="foot"><button id="infoBtn" type="button" title="查看 CLAUDE.md、Skills 和 MCP 服务"></button></div>
+  <div class="foot"><button id="import-btn" type="button">导入会话</button><button id="infoBtn" type="button" title="查看 CLAUDE.md、Skills 和 MCP 服务"></button></div>
 </aside>
 <main>
   <section id="messages" aria-label="对话" aria-live="polite"></section>
@@ -227,11 +271,7 @@
     <div class="composer">
       <div id="pop" hidden role="listbox"></div>
       <div class="thumbs" id="thumbs" hidden></div>
-      <div class="prompt-row">
-        <textarea id="prompt" rows="2" aria-label="消息" placeholder="给 Claude Code 发消息：/ 调出命令，@ 引用文件，可粘贴或拖入文件"></textarea>
-        <button id="send" type="submit" disabled aria-label="发送">↑</button>
-        <button id="stop" type="button" hidden aria-label="停止">■</button>
-      </div>
+      <textarea id="prompt" rows="2" aria-label="消息" placeholder="给 Claude Code 发消息：/ 调出命令，@ 引用文件，可粘贴或拖入文件"></textarea>
       <input id="files" type="file" multiple hidden>
       <div class="bar">
         <button id="attach" type="button" title="添加文件" aria-label="添加文件"></button>
@@ -239,6 +279,8 @@
         <button id="model" class="pick" type="button" aria-label="模型" title="模型" aria-haspopup="menu"></button>
         <button id="effort" class="pick" type="button" aria-label="思考强度" title="思考强度" aria-haspopup="menu"></button>
         <small class="spacer" id="where"></small>
+        <button id="send" class="composer-action" type="submit" disabled title="发送消息" aria-label="发送消息"></button>
+        <button id="stop" class="composer-action" type="button" hidden title="停止回复" aria-label="停止回复"></button>
       </div>
     </div>
   </form>
@@ -249,6 +291,30 @@
   <div class="actions">
     <button id="rewind-cancel" type="button">取消</button>
     <button id="rewind-confirm" type="button">确认恢复文件</button>
+  </div>
+</dialog>
+<dialog id="import-dialog" class="rewind-review" aria-labelledby="import-title">
+  <header><strong id="import-title">导入本机 Claude Code 会话</strong><button id="import-close" type="button" aria-label="关闭">✕</button></header>
+  <input id="import-query" type="search" aria-label="搜索本机历史" placeholder="搜索会话、项目或会话 ID">
+  <div id="import-status" role="status"></div>
+  <div id="import-results"></div>
+</dialog>
+<dialog id="image-viewer" aria-labelledby="image-title">
+  <div class="image-viewer-layout">
+    <div class="image-viewer-header">
+      <strong id="image-title">图像预览</strong>
+      <button id="image-zoom" type="button" disabled>原始大小</button>
+      <button id="image-close" type="button" aria-label="关闭图像预览" title="关闭" autofocus>✕</button>
+    </div>
+    <div class="image-stage" id="image-stage">
+      <small id="image-status" role="status"></small>
+      <img id="image-full" alt="" hidden>
+    </div>
+    <div class="image-viewer-nav" id="image-nav">
+      <button id="image-prev" type="button" aria-label="上一张" title="上一张"></button>
+      <span id="image-position" aria-live="polite"></span>
+      <button id="image-next" type="button" aria-label="下一张" title="下一张"></button>
+    </div>
   </div>
 </dialog>
 <div id="menu" role="menu" hidden></div>
@@ -278,6 +344,10 @@
   let renaming = '';
   let renamingProject = '';
   let names = {};
+  let collapsedProjects;
+  const updatingProjectLayout = new Set();
+  const defaultOptions = { mode: 'manual', model: '', effort: '' };
+  const draftOptions = new Map(reloaded?.draftOptions);
   const openTools = new Set();
   const commandCache = new Map();
   const fallbackLocal = ['clear', 'model', 'effort', 'rename', 'memory', 'mcp'];
@@ -364,9 +434,7 @@
         id: session?.id,
         current,
         draft: $('prompt').value,
-        mode: $('mode').value,
-        model: $('model').value,
-        effort: $('effort').value,
+        draftOptions: [...draftOptions],
       };
       setTimeout(() => {
         document.open();
@@ -378,6 +446,8 @@
 
   // ---------- 图标、弹出菜单、下拉选择 ----------
   const paths = {
+    send: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+    stop: '<rect x="5.5" y="5.5" width="13" height="13" rx="2.5"/>',
     clip: '<path d="M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.6a1.8 1.8 0 0 1-2.6-2.6l7.9-7.9"/>',
     file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
     folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -526,6 +596,8 @@
     { value: 'max', label: '思考：最高' },
   ]);
   $('attach').append(icon('clip'));
+  $('send').append(icon('send'));
+  $('stop').append(icon('stop'));
   $('infoBtn').replaceChildren(icon('info'), Object.assign(document.createElement('span'), { textContent: '项目信息（记忆 / MCP）' }));
   $('infoBtn').style.cssText = 'display:flex;align-items:center;gap:6px';
 
@@ -654,8 +726,8 @@
     });
   }
 
-  const tableCells = line => line.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'));
-  const isDivider = line => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line) && line.includes('-');
+  const tableCells = line => line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'));
+  const escapedTableStart = /^\s*\\\|/;
 
   function renderTable(head, divider, rows) {
     const wrap = document.createElement('div');
@@ -697,15 +769,24 @@
       const lines = chunk.split('\n');
       for (let at = 0; at < lines.length; at++) {
         const line = lines[at];
-        if (line.includes('|') && at + 1 < lines.length && isDivider(lines[at + 1]) && tableCells(line).length > 1) {
-          flush();
-          list = quote = null;
-          const rows = [];
-          let end = at + 2;
-          while (end < lines.length && lines[end].trim() && lines[end].includes('|')) rows.push(lines[end++]);
-          root.append(renderTable(line, lines[at + 1], rows));
-          at = end - 1;
-          continue;
+        const nextLine = lines[at + 1];
+        if (line.includes('|') && nextLine?.includes('|')) {
+          const escapedStart = escapedTableStart.test(line) && escapedTableStart.test(nextLine);
+          const normalizeRow = row => escapedStart ? row.replace(escapedTableStart, '|') : row;
+          const header = normalizeRow(line);
+          const divider = normalizeRow(nextLine);
+          const dividerCells = tableCells(divider);
+          if (dividerCells.length > 1 && dividerCells.every(cell => /^:?-+:?$/.test(cell)) &&
+              tableCells(header).length === dividerCells.length) {
+            flush();
+            list = quote = null;
+            const rows = [];
+            let end = at + 2;
+            while (end < lines.length && lines[end].trim() && lines[end].includes('|')) rows.push(normalizeRow(lines[end++]));
+            root.append(renderTable(header, divider, rows));
+            at = end - 1;
+            continue;
+          }
         }
         const heading = /^(#{1,6})\s+(.*)/.exec(line);
         const item = /^\s*(?:[-*+]|\d+\.)\s+(.*)/.exec(line);
@@ -774,6 +855,78 @@
     }
     return previewRequests.get(key);
   }
+
+  const imageViewer = $('image-viewer');
+  const imageStage = $('image-stage');
+  const fullImage = $('image-full');
+  const zoomImage = $('image-zoom');
+  let viewedImage = null;
+
+  function setImageZoom(actual) {
+    imageStage.dataset.actual = String(actual);
+    imageStage.scrollTo(0, 0);
+    zoomImage.textContent = actual ? '适应窗口' : '原始大小';
+  }
+
+  function showImage(id, entries, index) {
+    const entry = entries[index];
+    if (!entry) return;
+    const selection = viewedImage = { id, entries, index };
+    $('image-title').textContent = entry.label || '图像预览';
+    $('image-position').textContent = (index + 1) + ' / ' + entries.length;
+    $('image-nav').hidden = entries.length < 2;
+    $('image-prev').disabled = index === 0;
+    $('image-next').disabled = index === entries.length - 1;
+    fullImage.hidden = true;
+    fullImage.removeAttribute('src');
+    fullImage.alt = entry.label || 'Claude Code 查看过的图像 ' + (index + 1);
+    zoomImage.disabled = true;
+    setImageZoom(false);
+    $('image-status').textContent = '正在加载图像…';
+    if (!imageViewer.open) imageViewer.showModal();
+    if (document.activeElement?.disabled) $('image-close').focus();
+    const reportFailure = () => {
+      if (viewedImage === selection && imageViewer.open) $('image-status').textContent = '图像无法预览';
+    };
+    void getToolPreview(id, entry.image).then(({ mediaType, data }) => {
+      if (viewedImage !== selection || !imageViewer.open) return;
+      fullImage.onload = () => {
+        if (viewedImage !== selection || !imageViewer.open) return;
+        $('image-status').textContent = '';
+        fullImage.hidden = false;
+        zoomImage.disabled = false;
+      };
+      fullImage.onerror = reportFailure;
+      fullImage.src = 'data:' + mediaType + ';base64,' + data;
+    }).catch(reportFailure);
+  }
+
+  function moveImage(offset) {
+    if (!viewedImage) return;
+    const { id, entries, index } = viewedImage;
+    showImage(id, entries, index + offset);
+  }
+
+  $('image-prev').append(icon('right'));
+  $('image-next').append(icon('right'));
+  $('image-prev').onclick = () => moveImage(-1);
+  $('image-next').onclick = () => moveImage(1);
+  $('image-close').onclick = () => imageViewer.close();
+  zoomImage.onclick = () => setImageZoom(imageStage.dataset.actual !== 'true');
+  fullImage.ondblclick = () => zoomImage.click();
+  imageViewer.onkeydown = event => {
+    if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+    event.preventDefault();
+    moveImage(event.key === 'ArrowLeft' ? -1 : 1);
+  };
+  imageViewer.onclick = event => {
+    if (event.target === imageViewer) imageViewer.close();
+  };
+  imageViewer.onclose = () => {
+    if (imageViewer.open) return;
+    viewedImage = null;
+    fullImage.removeAttribute('src');
+  };
 
   function renderItems(items) {
     const imageTools = items.filter(item => item.imageCount);
@@ -846,8 +999,16 @@
                 src: 'data:' + mediaType + ';base64,' + data,
                 alt: label || 'Claude Code 查看过的图像 ' + (index + 1),
               });
+              const thumb = Object.assign(document.createElement('button'), {
+                type: 'button', className: 'preview-thumb', title: '放大图像',
+              });
+              thumb.setAttribute('aria-label', '放大图像：' + (label || index + 1));
+              thumb.onclick = thumb.ondblclick = () => {
+                if (!imageViewer.open) showImage(id, entries, index);
+              };
+              thumb.append(img);
               img.onerror = () => { frame.textContent = '图像无法预览'; };
-              frame.replaceChildren(img);
+              frame.replaceChildren(thumb);
             }).catch(() => { frame.textContent = '图像预览加载失败'; });
             return figure;
           }));
@@ -1103,20 +1264,27 @@
       const button = document.createElement('button');
       button.type = 'button';
       button.textContent = label;
-      button.onclick = () => { $('prompt').value = text; $('prompt').focus(); };
+      button.onclick = () => {
+        $('prompt').value = text;
+        updateControls();
+        $('prompt').focus();
+      };
       empty.append(button);
     }
     return empty;
   }
 
+  function renderOptions() {
+    const options = session || draftOptions.get(current) || defaultOptions;
+    for (const option of Object.keys(defaultOptions)) {
+      $(option).value = options[option] ?? defaultOptions[option];
+    }
+  }
+
   function render() {
     $('messages').replaceChildren(...(session ? session.messages.map(renderArticle) : [renderEmpty()]));
     $('messages').scrollTop = $('messages').scrollHeight;
-    if (session) {
-      $('mode').value = session.mode || 'manual';
-      $('model').value = session.model || '';
-      $('effort').value = session.effort || '';
-    }
+    renderOptions();
     renderLive();
     renderTree();
     updateControls();
@@ -1132,10 +1300,10 @@
   }
 
   function updateControls() {
-    $('send').disabled = busy || !connected || (!session && !current);
+    $('send').disabled = busy || !connected || (!session && !current) || (!$('prompt').value.trim() && !images.length && !attachments.length);
     $('send').hidden = running;
     $('stop').hidden = !running;
-    $('mode').disabled = $('model').disabled = $('effort').disabled = running;
+    $('mode').disabled = $('model').disabled = $('effort').disabled = busy || !connected;
     $('model').repaint();
     const where = [label(session?.project || current || ''), usageText()].filter(Boolean).join(' · ');
     $('where').textContent = where;
@@ -1235,16 +1403,46 @@
     return button;
   }
 
+  async function toggleProject(project, button) {
+    if (updatingProjectLayout.has(project) || !collapsedProjects) return;
+    const collapsed = !collapsedProjects.has(project);
+    if (collapsed) collapsedProjects.add(project);
+    else collapsedProjects.delete(project);
+    const restoreFocus = document.activeElement === button;
+    updatingProjectLayout.add(project);
+    renderTree();
+    if (restoreFocus) $(button.id)?.focus({ preventScroll: true });
+    try {
+      await call('set_project_collapsed', { project, collapsed });
+    } catch (error) {
+      if (collapsed) collapsedProjects.delete(project);
+      else collapsedProjects.add(project);
+      renderTree();
+      fail(error);
+    } finally {
+      updatingProjectLayout.delete(project);
+    }
+  }
+
   function renderTree() {
     const query = $('search').value.trim().toLowerCase();
-    const groups = projects.map(project => {
+    const groups = projects.map((project, index) => {
       const mine = sessions.filter(item => item.project === project);
-      const matches = mine.filter(item => item.title.toLowerCase().includes(query));
-      if (query && !matches.length && !label(project).toLowerCase().includes(query)) return null;
+      const projectMatches = [label(project), project].some(name => name.toLowerCase().includes(query));
+      const matches = projectMatches ? mine : mine.filter(item => item.title.toLowerCase().includes(query));
+      if (query && !matches.length && !projectMatches) return null;
+      const expanded = Boolean(query) || !collapsedProjects?.has(project);
+      const children = document.createElement('div');
+      children.className = 'project-sessions';
+      children.id = 'project-sessions-' + index;
+      children.hidden = !expanded;
+      children.setAttribute('role', 'group');
+      children.setAttribute('aria-label', label(project) + ' 的会话');
       const group = document.createElement('div');
       group.className = 'group';
       const head = document.createElement('div');
       head.className = 'gh';
+      head.dataset.current = String(project === current);
       head.oncontextmenu = event => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, projectMenu(project, mine.length > 0)); };
       if (renamingProject === project) {
         const input = Object.assign(document.createElement('input'), { value: label(project), maxLength: 60, ariaLabel: '项目名称' });
@@ -1260,15 +1458,30 @@
         setTimeout(() => { input.focus(); input.select(); });
       } else {
         const name = action('', project, 'name');
-        name.append(icon('folder'), Object.assign(document.createElement('span'), { textContent: label(project) }));
-        name.onclick = () => startNew(project);
-        name.ondblclick = () => renameProject(project);
+        name.id = 'project-toggle-' + index;
+        name.setAttribute('aria-expanded', String(expanded));
+        name.setAttribute('aria-controls', children.id);
+        const chevron = icon('right');
+        chevron.classList.add('chevron');
+        name.append(chevron, icon('folder'), Object.assign(document.createElement('span'), { textContent: label(project) }));
+        name.onclick = () => { if (!query) void toggleProject(project, name); };
         const create = action('', '在此项目新建会话');
         create.append(icon('plus'));
         create.onclick = () => startNew(project);
-        head.append(name, create, moreButton('项目操作', () => projectMenu(project, mine.length > 0)));
+        head.append(name);
+        if (!expanded && mine.length) {
+          if (mine.some(item => item.running || (item.id === session?.id && running))) head.append(turnSpinner());
+          else if (mine.some(item => item.unread)) {
+            const indicator = Object.assign(document.createElement('span'), { className: 'turn-indicator', title: '项目中有未读回复' });
+            indicator.append(Object.assign(document.createElement('span'), { className: 'unread-dot' }));
+            head.append(indicator);
+          }
+          head.append(Object.assign(document.createElement('small'), { className: 'project-count', textContent: mine.length, title: mine.length + ' 条会话' }));
+        }
+        head.append(create, moreButton('项目操作', () => projectMenu(project, mine.length > 0)));
       }
-      group.append(head);
+      group.append(head, children);
+      if (!expanded) return group;
       for (const item of matches) {
         const row = document.createElement('div');
         row.className = 'row';
@@ -1283,7 +1496,7 @@
           };
           input.onblur = () => commitRename(item.id, input.value);
           row.append(input);
-          group.append(row);
+          children.append(row);
           setTimeout(() => { input.focus(); input.select(); });
           continue;
         }
@@ -1306,16 +1519,18 @@
         open.ondblclick = () => { if (!item.running) { renaming = item.id; renderTree(); } };
         row.oncontextmenu = event => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, sessionMenu(item)); };
         row.append(open, moreButton('会话操作', () => sessionMenu(item)));
-        group.append(row);
+        children.append(row);
       }
-      if (!mine.length) group.append(Object.assign(document.createElement('div'), { className: 'none', textContent: '暂无会话' }));
+      if (!mine.length) children.append(Object.assign(document.createElement('div'), { className: 'none', textContent: '暂无会话' }));
       return group;
     }).filter(Boolean);
     $('tree').replaceChildren(...(groups.length ? groups : [Object.assign(document.createElement('div'), { className: 'none', textContent: query ? '没有匹配的会话' : '还没有项目，点上方「＋ 项目」添加' })]));
   }
 
   async function refresh() {
-    ({ sessions, projects, names = {} } = await call('list_sessions'));
+    const result = await call('list_sessions');
+    ({ sessions, projects, names = {} } = result);
+    collapsedProjects ??= new Set(result.collapsedProjects || []);
     $('known').replaceChildren(...projects.map(project => Object.assign(document.createElement('option'), { value: project })));
     if (!current && !session) current = projects[0] || '';
     renderTree();
@@ -1345,8 +1560,9 @@
       const id = session?.id;
       const item = sessions.find(entry => entry.id === id);
       if (!running && item?.unread && session.completedAt !== item.completedAt) {
+        const beforeRead = session;
         const { session: updated } = await call('read_session', { id });
-        if (session?.id === id && !running) {
+        if (session === beforeRead && !running) {
           session = updated;
           render();
         }
@@ -1405,6 +1621,72 @@
     });
   }
 
+  const importDialog = $('import-dialog');
+  const importQuery = $('import-query');
+  const importResults = $('import-results');
+  const importStatus = $('import-status');
+  let importSearch = 0;
+  let importTimer;
+  let importing = false;
+
+  async function loadNativeSessions() {
+    const sequence = ++importSearch;
+    importStatus.textContent = '正在读取本机历史…';
+    importResults.replaceChildren();
+    try {
+      const { sessions: choices, hasMore } = await call('list_native_sessions', { query: importQuery.value });
+      if (sequence !== importSearch || !importDialog.open) return;
+      importStatus.textContent = !choices.length ? '没有找到可导入的会话。'
+        : hasMore ? '显示最近 80 条匹配会话，可继续缩小搜索范围。' : '选择一条会话导入。';
+      importResults.replaceChildren(...choices.map(choice => {
+        const button = Object.assign(document.createElement('button'), { type: 'button' });
+        const title = Object.assign(document.createElement('span'), { textContent: choice.title });
+        const details = Object.assign(document.createElement('small'), {
+          textContent: choice.project + ' · ' + new Date(choice.updated).toLocaleString(),
+        });
+        button.append(title, details);
+        button.onclick = () => void importSelectedSession(choice.id);
+        return button;
+      }));
+    } catch (error) {
+      if (sequence === importSearch && importDialog.open) importStatus.textContent = error.message;
+    }
+  }
+
+  async function importSelectedSession(id) {
+    if (importing) return;
+    importing = true;
+    importQuery.disabled = true;
+    importStatus.textContent = '正在导入会话…';
+    try {
+      await call('import_native_session', { id });
+      importDialog.close();
+      if (busy) linkedSession = id;
+      else await openSession(id);
+    } catch (error) {
+      importStatus.textContent = error.message;
+    } finally {
+      importing = false;
+      importQuery.disabled = false;
+    }
+  }
+
+  $('import-btn').onclick = () => {
+    if (!connected || importing) return;
+    importQuery.value = '';
+    importDialog.showModal();
+    void loadNativeSessions();
+  };
+  $('import-close').onclick = () => { if (!importing) importDialog.close(); };
+  importDialog.addEventListener('cancel', event => { if (importing) event.preventDefault(); });
+  importDialog.addEventListener('close', () => { importSearch++; clearTimeout(importTimer); });
+  importQuery.oninput = () => {
+    importSearch++;
+    clearTimeout(importTimer);
+    importResults.replaceChildren();
+    importTimer = setTimeout(loadNativeSessions, 250);
+  };
+
   // 长轮询：服务端有变化立即返回，没有变化最多等 1.5 秒。
   async function watch(id) {
     if (watchId === id) return;
@@ -1448,8 +1730,13 @@
     livePending = [];
     liveStatus = '';
     try {
+      const beforeRead = session;
       const { session: completedSession } = await call('read_session', { id });
       if (session?.id !== id || watchId !== null) return;
+      if (session !== beforeRead) {
+        const { mode, model, effort, resolved } = session;
+        Object.assign(completedSession, { mode, model, effort, resolved });
+      }
       session = completedSession;
       await refresh();
     } catch (error) {
@@ -1658,6 +1945,7 @@
     $('prompt').setSelectionRange(caret, caret);
     $('prompt').focus();
     closePop();
+    updateControls();
     void updatePop();
   }
 
@@ -1695,19 +1983,19 @@
   const modelValues = { default: '', sonnet: 'sonnet', opus: 'opus', haiku: 'haiku' };
   const effortValues = { default: '', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' };
 
-  function chooseSelect(select, values, arg, label) {
-    if (!arg) { select.click(); return; }
+  function chooseSelect(option, values, arg, label) {
+    if (!arg) { $(option).click(); return; }
     if (!Object.hasOwn(values, arg)) return fail(new Error(label + '可选：' + Object.keys(values).join('、')));
-    select.value = values[arg];
-    tell(label + '已切换为 ' + arg + '，下一条消息生效。');
+    setComposerOption(option, values[arg]);
   }
 
   function runLocal(name, arg) {
     $('prompt').value = '';
     closePop();
+    updateControls();
     if (name === 'clear') return startNew(session?.project || current);
-    if (name === 'model') return chooseSelect($('model'), modelValues, arg, '模型');
-    if (name === 'effort') return chooseSelect($('effort'), effortValues, arg, '思考强度');
+    if (name === 'model') return chooseSelect('model', modelValues, arg, '模型');
+    if (name === 'effort') return chooseSelect('effort', effortValues, arg, '思考强度');
     if (name === 'memory' || name === 'mcp') return void openInfo();
     if (name === 'rename') {
       if (!session) return fail(new Error('请先打开一个会话。'));
@@ -1756,7 +2044,10 @@
     void perform(() => addProject($('addpath').value));
   };
 
-  $('prompt').oninput = () => void updatePop();
+  $('prompt').oninput = () => {
+    updateControls();
+    void updatePop();
+  };
   $('prompt').onclick = () => void updatePop();
   $('prompt').onkeyup = event => { if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Backspace', 'Delete'].includes(event.key)) void updatePop(); };
   $('prompt').onblur = () => setTimeout(closePop, 120);
@@ -1779,7 +2070,7 @@
     }
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
-      if (!busy && !running) event.target.form.requestSubmit();
+      if (!running && !$('send').disabled) event.target.form.requestSubmit();
     }
   };
 
@@ -1799,6 +2090,7 @@
       const project = session?.project || current;
       if (!project) throw new Error('请先在左侧选择或添加一个项目。');
       const { id } = await call('send_message', { id: session?.id, project, message: text, images, files: attachments, mode: $('mode').value, model: $('model').value, effort: $('effort').value });
+      if (!session) draftOptions.delete(project);
       $('prompt').value = '';
       images = [];
       attachments = [];
@@ -1811,14 +2103,37 @@
     });
   };
 
-  $('mode').onchange = () => {
-    if ($('mode').value === 'bypassPermissions') {
-      $('status').dataset.error = 'true';
-      $('status').textContent = '完全放行：Claude Code 将不经询问执行任何操作，包括改文件和运行命令。';
-    } else {
-      $('status').textContent = '';
+  function setComposerOption(option, value) {
+    const showModeWarning = () => {
+      if (option === 'mode' && $('mode').value === 'bypassPermissions') {
+        fail(new Error('完全放行：Claude Code 可以不经询问修改文件和运行命令。'));
+      }
+    };
+    if (!session) {
+      draftOptions.set(current, { ...(draftOptions.get(current) || defaultOptions), [option]: value });
+      renderOptions();
+      tell('已更新新会话设置');
+      showModeWarning();
+      return;
     }
-  };
+    const id = session.id;
+    renderOptions();
+    if ($(option).value === value) return;
+    void perform(async () => {
+      tell('正在切换会话设置…');
+      const settings = await call('set_session_option', { id, option, value });
+      if (session?.id !== id) return;
+      const { mode, model, effort, resolved } = settings;
+      session = { ...session, mode, model, effort, resolved };
+      renderOptions();
+      tell('已切换会话设置');
+      showModeWarning();
+    });
+  }
+
+  for (const option of Object.keys(defaultOptions)) {
+    $(option).onchange = () => setComposerOption(option, $(option).value);
+  }
 
   (async () => {
     render();
@@ -1838,16 +2153,14 @@
         if (reloaded) {
           current = reloaded.current;
           $('prompt').value = reloaded.draft;
-          $('mode').value = reloaded.mode;
-          $('model').value = reloaded.model;
-          $('effort').value = reloaded.effort || '';
+          if (!reloaded.id && !reloaded.draftOptions) {
+            const { mode, model, effort } = reloaded;
+            draftOptions.set(current, { mode, model, effort });
+          }
         }
         await refresh();
         if (reloaded?.id) {
           session = (await call('read_session', { id: reloaded.id })).session;
-          session.mode = reloaded.mode;
-          session.model = reloaded.model;
-          session.effort = reloaded.effort || '';
         }
         commandsFor(session?.project || current);
       });
