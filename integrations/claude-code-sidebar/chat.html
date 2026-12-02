@@ -18,7 +18,7 @@
     :root { scrollbar-color:auto; }
   }
   [hidden] { display:none !important; }
-  body { --directory-default:minmax(190px,264px); margin:0; height:100vh; display:grid; grid-template-columns:var(--directory-width,var(--directory-default)) minmax(0,1fr); color:var(--ink); background:var(--base); }
+  body { --directory-default:minmax(190px,264px); margin:0; height:var(--host-height,100vh); display:grid; grid-template-columns:var(--directory-width,var(--directory-default)) minmax(0,1fr); color:var(--ink); background:var(--base); }
   body[data-directory-collapsed] { grid-template-columns:42px minmax(0,1fr); }
   button, input, select, textarea { font:inherit; color:inherit; border-radius:8px; }
   button { cursor:pointer; border:0; background:transparent; padding:4px 8px; }
@@ -657,9 +657,31 @@
     openLinkedSession();
   }
 
+  // Codex sizes the frame from the height the page reports. With only 100vh the frame stays at its
+  // first height, so the page follows the container height from the host context instead.
+  let hostHeight = 0;
+  if (reloaded?.hostHeight) applyContainer({ containerDimensions: { height: reloaded.hostHeight } });
+  function applyContainer(context) {
+    const size = context?.containerDimensions;
+    const height = Number.isFinite(size?.height) ? size.height : Number.isFinite(size?.maxHeight) ? size.maxHeight : 0;
+    if (!(height > 0) || height === hostHeight) return;
+    hostHeight = height;
+    fitHostHeight();
+    post('ui/notifications/size-changed', { height });
+  }
+
+  // Never stay shorter than the frame itself, in case the host resizes it without a context update.
+  function fitHostHeight() {
+    if (hostHeight) document.documentElement.style.setProperty('--host-height', Math.max(hostHeight, innerHeight) + 'px');
+  }
+  addEventListener('resize', fitHostHeight);
+
   addEventListener('message', event => {
     if (event.source !== window.parent || event.data?.jsonrpc !== '2.0') return;
-    if (event.data.method === 'ui/notifications/host-context-changed') queueSessionLink(event.data.params);
+    if (event.data.method === 'ui/notifications/host-context-changed') {
+      applyContainer(event.data.params);
+      queueSessionLink(event.data.params);
+    }
     const { id, result, error } = event.data;
     if (!pending.has(id)) return;
     const { resolve, reject, timer } = pending.get(id);
@@ -781,6 +803,7 @@
       window.ccSidebarReloadState = {
         sequence,
         supportsOpenLinks,
+        hostHeight,
         linkedSession,
         id: session?.id,
         current,
@@ -3878,6 +3901,7 @@
           protocolVersion: '2026-01-26',
         });
         supportsOpenLinks = Boolean(hostCapabilities?.openLinks);
+        applyContainer(hostContext);
         queueSessionLink(hostContext);
         post('ui/notifications/initialized');
         await connectDirect();

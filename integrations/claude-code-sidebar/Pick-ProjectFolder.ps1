@@ -48,6 +48,55 @@ public static class ClaudeProjectFolderPicker
     [DllImport("user32.dll")] private static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
     [DllImport("user32.dll")] private static extern IntPtr GetThreadDpiAwarenessContext();
     [DllImport("user32.dll")] private static extern bool AreDpiAwarenessContextsEqual(IntPtr first, IntPtr second);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr CreateWindowEx(uint exStyle, string className, string windowName, uint style, int x, int y, int width, int height, IntPtr parent, IntPtr menu, IntPtr instance, IntPtr param);
+    [DllImport("user32.dll")] private static extern bool DestroyWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint thread, uint target, bool attach);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+    [DllImport("user32.dll")] private static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr window);
+
+    // Windows only lets the process that received the last input take the foreground. The picker runs
+    // in the background service, so it sends an unused key (F24) first and then raises its owner window.
+    private static void TakeForeground(IntPtr window)
+    {
+        const byte F24 = 0x87;
+        const uint KeyUp = 0x2;
+        keybd_event(F24, 0, 0, UIntPtr.Zero);
+        keybd_event(F24, 0, KeyUp, UIntPtr.Zero);
+        int ignored;
+        uint foreground = GetWindowThreadProcessId(GetForegroundWindow(), out ignored);
+        uint current = GetCurrentThreadId();
+        bool attached = foreground != 0 && foreground != current && AttachThreadInput(current, foreground, true);
+        BringWindowToTop(window);
+        SetForegroundWindow(window);
+        if (attached) AttachThreadInput(current, foreground, false);
+    }
+
+    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
+
+    // The picker runs in the background service, so neither Codex nor the browser owns its dialog.
+    // A zero-size topmost owner centered on the window the user clicked in keeps the dialog in front of it.
+    private static IntPtr CreateTopmostOwner(string title)
+    {
+        const uint TopMost = 0x8, ToolWindow = 0x80, Popup = 0x80000000;
+        Rect rect;
+        int x = GetSystemMetrics(0) / 2, y = GetSystemMetrics(1) / 3;
+        if (GetWindowRect(GetForegroundWindow(), out rect) && rect.Right > rect.Left)
+        {
+            x = (rect.Left + rect.Right) / 2;
+            y = rect.Top + (rect.Bottom - rect.Top) / 3;
+        }
+        var owner = CreateWindowEx(TopMost | ToolWindow, "STATIC", title, Popup,
+            x, y, 0, 0, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+        if (owner == IntPtr.Zero) return owner;
+        ShowWindow(owner, 5);
+        TakeForeground(owner);
+        return owner;
+    }
     private static readonly IntPtr PerMonitorV2 = new IntPtr(-4);
     private const uint PickFolders = 0x20;
     private const uint ForceFileSystem = 0x40;
@@ -76,30 +125,25 @@ public static class ClaudeProjectFolderPicker
     {
         var dialogType = Type.GetTypeFromCLSID(new Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7"));
         var dialog = (IFileDialog)Activator.CreateInstance(dialogType);
+        var helper = IntPtr.Zero;
         try
         {
             dialog.SetOptions(dialog.GetOptions() | PickFolders | ForceFileSystem);
             dialog.SetTitle(title);
             if (check) return null;
-            var owner = GetForegroundWindow();
-            int processId;
-            GetWindowThreadProcessId(owner, out processId);
-            if (processId != 0)
-            {
-                using (var process = Process.GetProcessById(processId))
-                {
-                    if (!String.Equals(process.ProcessName, "ChatGPT", StringComparison.OrdinalIgnoreCase) &&
-                        !String.Equals(process.ProcessName, "Codex", StringComparison.OrdinalIgnoreCase)) owner = IntPtr.Zero;
-                }
-            }
-            int result = dialog.Show(owner);
+            helper = CreateTopmostOwner(title);
+            int result = dialog.Show(helper);
             if (result == Cancelled) return null;
             Marshal.ThrowExceptionForHR(result);
             var item = dialog.GetResult();
             try { return item.GetDisplayName(FileSystemPath); }
             finally { Marshal.ReleaseComObject(item); }
         }
-        finally { Marshal.ReleaseComObject(dialog); }
+        finally
+        {
+            if (helper != IntPtr.Zero) DestroyWindow(helper);
+            Marshal.ReleaseComObject(dialog);
+        }
     }
 }
 '@
