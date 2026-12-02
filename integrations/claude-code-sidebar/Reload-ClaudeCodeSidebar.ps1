@@ -1,4 +1,6 @@
 # Reinstall the local plugin and reconnect its worker without closing Codex.
+# The detached local service (server.mjs --serve) runs the Claude CLI processes. The next worker
+# replaces it from the new source once it is idle, and leaves it running while CC is replying.
 $ErrorActionPreference = 'Stop'
 
 $pluginRoot = $PSScriptRoot
@@ -10,13 +12,13 @@ $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.c
 
 function Get-ClaudeSidebarWorkers {
     Get-CimInstance Win32_Process -Filter "Name = 'node.exe'" |
-        Where-Object { $_.CommandLine -and $_.CommandLine.Replace('/', '\') -match $serverArgument }
+        Where-Object { $_.CommandLine -and $_.CommandLine.Replace('/', '\') -match $serverArgument -and $_.CommandLine -notmatch '\s--serve$' }
 }
 
 function Assert-ClaudeSidebarIdle($workers) {
     foreach ($worker in $workers) {
         $children = Get-CimInstance Win32_Process -Filter "ParentProcessId = $($worker.ProcessId)" |
-            Where-Object Name -ne 'conhost.exe'
+            Where-Object { $_.Name -ne 'conhost.exe' -and $_.CommandLine -notmatch '\s--serve$' }
         if ($children) {
             throw 'Claude Code has an active child process. Wait for the CC operation to finish and run this script again.'
         }

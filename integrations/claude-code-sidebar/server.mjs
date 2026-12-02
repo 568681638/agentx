@@ -1,8 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { once } from 'node:events';
-import { access, appendFile, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, appendFile, link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { createServer, request as httpRequest } from 'node:http';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -30,6 +31,14 @@ const defaultClipboardLimit = 10;
 let lastClipboardTime = 0;
 let clipboardMutation = Promise.resolve();
 const uploads = join(directory, '..', 'uploads');
+// The local UI service owns all sessions. The Codex page and browsers call it directly;
+// the MCP worker only starts it and forwards fallback tool calls.
+const localPort = Number(process.env.CC_SIDEBAR_PORT) || 47821;
+const localBase = 'http://127.0.0.1:' + localPort;
+const localHosts = new Set(['127.0.0.1:' + localPort, 'localhost:' + localPort]);
+const localConfigFile = join(directory, '..', 'local-server.json');
+const localLogFile = join(directory, '..', 'local-server.log');
+const serverSource = fileURLToPath(import.meta.url);
 const modes = ['manual', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions'];
 const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const models = ['', 'sonnet', 'opus', 'haiku'];
@@ -64,6 +73,8 @@ const tools = [
     ['set_project_collapsed', { project: { type: 'string' }, collapsed: { type: 'boolean' } }],
     ['list_native_sessions', { query: { type: 'string' } }],
     ['import_native_session', { id: { type: 'string' } }],
+    ['list_codex_sessions', { query: { type: 'string' } }],
+    ['import_codex_session', { id: { type: 'string' } }],
     ['read_interface', { revision: { type: 'string' } }],
     ['input_trace', { view: { type: 'string' }, events: { type: 'array', items: { type: 'object', properties: {
       type: { type: 'string' }, at: { type: 'integer' }, focused: { type: 'boolean' }, editor: { type: 'boolean' },
@@ -307,6 +318,166 @@ async function importNativeSession(id) {
   }
 }
 
+// Codex conversations are converted into a native Claude Code transcript under the same ID,
+// so the CLI resumes them with full context and the regular native import shows them.
+const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex');
+const codexInjected = /^(?:<(?:environment_context|user_instructions|permissions instructions|turn_aborted|collaboration_mode|skill|subagent_notification|user_shell_command)\b|# AGENTS\.md instructions)/;
+const codexHistoryLimit = 300_000;
+
+async function codexSessionFiles() {
+  const files = [];
+  const walk = async folder => {
+    for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
+      const path = join(folder, entry.name);
+      if (entry.isDirectory()) await walk(path);
+      const id = entry.isFile() && /([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.jsonl$/i.exec(entry.name)?.[1];
+      const info = id && await stat(path).catch(() => null);
+      if (info?.size) files.push({ id: id.toLowerCase(), path, updated: info.mtimeMs });
+    }
+  };
+  await walk(join(codexHome, 'sessions'));
+  await walk(join(codexHome, 'archived_sessions'));
+  return files.sort((a, b) => b.updated - a.updated);
+}
+
+async function codexThreadNames() {
+  const names = new Map();
+  const text = await readFile(join(codexHome, 'session_index.jsonl'), 'utf8').catch(() => '');
+  for (const line of text.split('\n')) {
+    try {
+      const { id, thread_name: name } = JSON.parse(line);
+      if (typeof id === 'string' && typeof name === 'string' && name.trim()) names.set(id.toLowerCase(), name.trim());
+    } catch {}
+  }
+  return names;
+}
+
+const codexText = content => Array.isArray(content)
+  ? content.filter(part => typeof part?.text === 'string').map(part => part.text).join('\n\n').trim() : '';
+
+async function readCodexChat(file, names, summary = false) {
+  const input = createReadStream(file.path, { encoding: 'utf8' });
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  const turns = [];
+  const tools = new Map();
+  let project = '';
+  let firstPrompt = '';
+  const assistant = () => {
+    if (turns.at(-1)?.role !== 'assistant') turns.push({ role: 'assistant', parts: [], timestamp: '' });
+    return turns.at(-1);
+  };
+  try {
+    for await (const line of lines) {
+      let entry;
+      try { entry = JSON.parse(line); } catch { continue; }
+      const item = entry?.payload;
+      if (!item) continue;
+      if (entry.type === 'session_meta') {
+        // Codex may record the same Windows folder with a lowercase drive letter.
+        if (typeof item.cwd === 'string' && isAbsolute(item.cwd)) project = item.cwd.replace(/^[a-z](?=:)/, letter => letter.toUpperCase());
+        continue;
+      }
+      if (entry.type !== 'response_item') continue;
+      if (item.type === 'message' && item.role === 'user') {
+        const text = codexText(item.content);
+        const images = Array.isArray(item.content) ? item.content.filter(part => part?.type === 'input_image').length : 0;
+        if ((!text && !images) || codexInjected.test(text)) continue;
+        if (!firstPrompt) firstPrompt = (text || '[图片]').replace(/\s+/g, ' ').slice(0, 80);
+        if (summary && project) break;
+        turns.push({ role: 'user', text: [text, images ? `[附带 ${images} 张图片，导入时未保留]` : ''].filter(Boolean).join('\n\n'), timestamp: entry.timestamp });
+      } else if (summary || !turns.length) {
+        continue;
+      } else if (item.type === 'message' && item.role === 'assistant') {
+        const text = codexText(item.content);
+        if (text) Object.assign(assistant(), { timestamp: entry.timestamp }).parts.push(text);
+      } else if (['function_call', 'custom_tool_call', 'local_shell_call'].includes(item.type)) {
+        const call = item.arguments ?? item.input ?? item.action?.command ?? '';
+        const note = { text: `〔Codex 工具 ${item.name || 'shell'}〕${clip(typeof call === 'string' ? call : JSON.stringify(call), 400)}` };
+        assistant().parts.push(note);
+        if (item.call_id) tools.set(item.call_id, note);
+      } else if (['function_call_output', 'custom_tool_call_output'].includes(item.type)) {
+        const note = tools.get(item.call_id);
+        const output = typeof item.output === 'string' ? item.output : JSON.stringify(item.output?.content ?? item.output ?? '');
+        if (note) note.text += `\n结果：${clip(output, 400)}`;
+      }
+    }
+  } finally {
+    lines.close();
+    input.destroy();
+  }
+  if (!firstPrompt || !project) return null;
+  const title = (names.get(file.id) || firstPrompt).slice(0, 80);
+  return { id: file.id, title, project, updated: file.updated, turns: summary ? [] : turns.map(turn => turn.role === 'user' ? turn
+    : { role: 'assistant', timestamp: turn.timestamp, text: turn.parts.map(part => typeof part === 'string' ? part : part.text).join('\n\n') || '（这一轮没有文字回复）' }) };
+}
+
+async function listCodexSessions(query) {
+  const installed = new Set(await readdir(directory).catch(() => []));
+  const names = await codexThreadNames();
+  const term = typeof query === 'string' ? query.trim().toLowerCase().slice(0, 200) : '';
+  const sessions = [];
+  for (const file of await codexSessionFiles()) {
+    if (installed.has(file.id + '.json')) continue;
+    const chat = await readCodexChat(file, names, true).catch(() => null);
+    if (!chat || ![chat.title, chat.project, chat.id].some(value => value.toLowerCase().includes(term))) continue;
+    if (sessions.length === 80) return { sessions, hasMore: true };
+    const { turns, ...entry } = chat;
+    sessions.push(entry);
+  }
+  return { sessions, hasMore: false };
+}
+
+async function importCodexSession(id) {
+  if (typeof id !== 'string' || !nativeIdPattern.test(id)) throw new Error('无效的会话 ID。');
+  id = id.toLowerCase();
+  if (await loadSession(id).then(() => true, error => error.code === 'ENOENT' ? false : Promise.reject(error))) return { id, imported: false };
+  if (!(await nativeSessionFiles()).some(entry => entry.id === id)) {
+    const file = (await codexSessionFiles()).find(entry => entry.id === id);
+    if (!file) throw new Error('找不到这条 Codex 会话。');
+    const chat = await readCodexChat(file, await codexThreadNames());
+    if (!chat?.turns.length) throw new Error('这条 Codex 会话没有可导入的对话。');
+    const project = await resolveProject(chat.project).catch(() => {
+      throw new Error('Codex 会话的项目目录已不存在：' + chat.project);
+    });
+    // Keep the newest turns within budget so the resumed context fits the model window.
+    let turns = chat.turns;
+    let size = 0;
+    let start = turns.length;
+    while (start > 0 && size + turns[start - 1].text.length <= codexHistoryLimit) size += turns[--start].text.length;
+    while (start < turns.length && turns[start].role !== 'user') start++;
+    const omitted = start;
+    turns = turns.slice(start);
+    if (!turns.length) throw new Error('这条 Codex 会话的单轮内容过长，无法导入。');
+    turns[0] = { ...turns[0], text: `[这是从 Codex 导入的会话「${chat.title}」${omitted ? `，较早的 ${omitted} 条记录因长度省略` : ''}。Codex 的工具调用和结果已压缩为摘要。请在此基础上继续。]\n\n` + turns[0].text };
+    const lines = [{ type: 'custom-title', customTitle: chat.title, sessionId: id }];
+    let parentUuid = null;
+    for (const turn of turns) {
+      const uuid = randomUUID();
+      const message = turn.role === 'user' ? { role: 'user', content: turn.text } : {
+        id: 'msg_' + randomUUID().replace(/-/g, ''), type: 'message', role: 'assistant', model: '<synthetic>',
+        content: [{ type: 'text', text: turn.text }], stop_reason: 'end_turn', stop_sequence: null,
+        usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+      };
+      lines.push({ parentUuid, isSidechain: false, type: turn.role, message, uuid, timestamp: turn.timestamp || new Date().toISOString(),
+        userType: 'external', entrypoint: 'sdk-cli', cwd: project, sessionId: id });
+      parentUuid = uuid;
+    }
+    const folder = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', project.replace(/[^a-zA-Z0-9]/g, '-'));
+    await mkdir(folder, { recursive: true });
+    const target = join(folder, id + '.jsonl');
+    const temporary = target + '.' + randomUUID() + '.tmp';
+    await writeFile(temporary, lines.map(line => JSON.stringify(line)).join('\n') + '\n', 'utf8');
+    try {
+      await link(temporary, target).catch(error => {
+        if (error.code !== 'EEXIST') throw error;
+      });
+    } finally {
+      await unlink(temporary);
+    }
+  }
+  return await importNativeSession(id);
+}
+
 async function readProjects() {
   try { return JSON.parse(await readFile(projectsFile, 'utf8')); } catch { return []; }
 }
@@ -383,8 +554,8 @@ function pickFolder() {
   return picking;
 }
 
-function openFolder(root) {
-  const [command, args] = process.platform === 'win32' ? ['explorer.exe', [root]] : process.platform === 'darwin' ? ['open', [root]] : ['xdg-open', [root]];
+function openWithSystem(target) {
+  const [command, args] = process.platform === 'win32' ? ['explorer.exe', [target]] : process.platform === 'darwin' ? ['open', [target]] : ['xdg-open', [target]];
   const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: false });
   child.on('error', () => {});
   child.unref();
@@ -1069,13 +1240,13 @@ async function scanSkills(root, scope) {
 async function listSkills(root) {
   const [project, personal] = await Promise.all([
     scanSkills(join(root, '.claude'), '项目'),
-    scanSkills(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), '个人'),
+    scanSkills(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), '全局'),
   ]);
   const skills = new Map([...personal, ...project].map(skill => [skill.name, skill]));
   for (const entry of initInfo.get(root)?.skills || []) {
     const name = typeof entry === 'string' ? entry : entry?.name;
     if (typeof name !== 'string' || !name || skills.has(name)) continue;
-    skills.set(name, { name, description: clip(entry?.description ?? '', 160), scope: 'Claude Code' });
+    skills.set(name, { name, description: clip(entry?.description ?? '', 160), scope: '全局（内置或插件）' });
   }
   return [...skills.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -1111,7 +1282,7 @@ async function listCommands(project) {
 async function projectInfo(project) {
   const root = await resolveProject(project);
   const memory = [];
-  for (const [scope, file] of [['项目', join(root, 'CLAUDE.md')], ['项目', join(root, '.claude', 'CLAUDE.md')], ['项目（本地）', join(root, 'CLAUDE.local.md')], ['个人', join(homedir(), '.claude', 'CLAUDE.md')]]) {
+  for (const [scope, file] of [['项目', join(root, 'CLAUDE.md')], ['项目', join(root, '.claude', 'CLAUDE.md')], ['项目（本地）', join(root, 'CLAUDE.local.md')], ['全局', join(homedir(), '.claude', 'CLAUDE.md')]]) {
     const text = await readFile(file, 'utf8').catch(() => null);
     if (text !== null) memory.push({ scope, file, text: clip(text, 6000) });
   }
@@ -1140,13 +1311,15 @@ async function projectInfo(project) {
     readConfig(join(root, '.mcp.json')),
     listSkills(root),
   ]);
-  add(user, '个人');
+  add(user, '全局');
   add(user.projects?.[root] || user.projects?.[root.replace(/\\/g, '/')], '项目');
   add(local, '项目');
   const live = new Map((initInfo.get(root)?.mcp || []).map(entry => [entry.name, entry.status]));
   const mcp = [...servers.values()].sort((a, b) => a.name.localeCompare(b.name))
     .map(item => ({ ...item, status: live.get(item.name) || '' }));
-  return { memory, skills, mcp, warnings };
+  // The page filters by level; scope stays as the detailed label.
+  const level = item => ({ ...item, level: item.scope.startsWith('项目') ? 'project' : 'global' });
+  return { memory: memory.map(level), skills: skills.map(level), mcp: mcp.map(level), warnings };
 }
 
 const safeName = name => basename(String(name)).replace(/[^\p{L}\p{N}._-]/gu, '_').slice(0, 80) || 'file';
@@ -1155,7 +1328,8 @@ async function readInterface(displayedRevision) {
   const source = await readFile(new URL('./chat.html', import.meta.url), 'utf8');
   const revision = createHash('sha256').update(source).digest('hex');
   if (revision === displayedRevision) return { revision };
-  return { revision, html: source.replace('__CC_INTERFACE_REVISION__', revision) };
+  const api = JSON.stringify({ base: localBase, token: (await localConfig()).token }).replace(/"/g, '&quot;');
+  return { revision, html: source.replace('__CC_INTERFACE_REVISION__', revision).replace('__CC_LOCAL_API__', () => api) };
 }
 
 async function inputTrace({ view, events }) {
@@ -1219,6 +1393,10 @@ async function call(name, args) {
       return await listNativeSessions(args.query);
     case 'import_native_session':
       return await importNativeSession(args.id);
+    case 'list_codex_sessions':
+      return await listCodexSessions(args.query);
+    case 'import_codex_session':
+      return await importCodexSession(args.id);
     case 'rewind_last_turn':
       return await rewindLastTurn(args);
     case 'rewind_to_message':
@@ -1323,7 +1501,7 @@ async function call(name, args) {
     case 'pick_folder':
       return { project: await pickFolder() };
     case 'open_folder':
-      openFolder(await resolveProject(args.project));
+      openWithSystem(await resolveProject(args.project));
       return {};
     case 'rename_project': {
       const project = await resolveProject(args.project);
@@ -1342,7 +1520,9 @@ async function call(name, args) {
     case 'poll_events': {
       const run = runs.get(args.id);
       if (!run) return { done: true, version: -1 };
-      if (!run.done && run.version === args.version && (args.turn === undefined || run.turn === args.turn)) await waitChange(run, 1500);
+      if (!run.done && run.version === args.version && (args.turn === undefined || run.turn === args.turn)) {
+        await waitChange(run, Number.isSafeInteger(args.wait) ? Math.min(Math.max(args.wait, 0), 25000) : 1500);
+      }
       const latest = runs.get(args.id) || run;
       const changedTurn = args.turn !== latest.turn;
       return {
@@ -1426,17 +1606,26 @@ async function handle({ method, params }) {
       return { resourceTemplates: [] };
     case 'resources/read':
       if (params.uri !== resourceUri && !previousResourceUri.test(params.uri)) throw new Error('Unknown resource');
+      // The page talks to the service directly, so replace an outdated one before serving the page.
+      await ensureLocalServer().catch(() => {});
       return {
         contents: [{
           uri: params.uri,
           mimeType,
           text: (await readInterface()).html,
-          _meta: { 'openai/ui': { preferredDisplayMode: 'fullscreen', availableDisplayModes: ['inline', 'fullscreen'] } },
+          _meta: {
+            ui: { csp: { connectDomains: [localBase] } },
+            'openai/widgetCSP': { connect_domains: [localBase] },
+            'openai/ui': {
+              preferredDisplayMode: 'fullscreen', availableDisplayModes: ['inline', 'fullscreen'],
+              permissions: { loopbackNetwork: {} },
+            },
+          },
         }],
       };
     case 'tools/call':
       try {
-        return { content: [], structuredContent: await call(params.name, params.arguments || {}) };
+        return { content: [], structuredContent: await forward(params.name, params.arguments || {}) };
       } catch (error) {
         return { isError: true, content: [{ type: 'text', text: error.message }] };
       }
@@ -1445,15 +1634,217 @@ async function handle({ method, params }) {
   }
 }
 
+let localConfigLoad;
+function localConfig() {
+  localConfigLoad ??= (async () => {
+    await mkdir(join(directory, '..'), { recursive: true });
+    const temporary = localConfigFile + '.' + randomUUID() + '.tmp';
+    try {
+      await writeFile(temporary, JSON.stringify({ token: randomBytes(32).toString('hex') }), { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+      await link(temporary, localConfigFile).catch(error => {
+        if (error.code !== 'EEXIST') throw error;
+      });
+    } finally {
+      await unlink(temporary).catch(() => {});
+    }
+    const config = JSON.parse(await readFile(localConfigFile, 'utf8'));
+    if (typeof config.token !== 'string' || !/^[a-f0-9]{64}$/.test(config.token)) throw new Error('本机 CC 服务配置无效，请删除 ' + localConfigFile + ' 后重试。');
+    return config;
+  })().catch(error => {
+    localConfigLoad = undefined;
+    throw error;
+  });
+  return localConfigLoad;
+}
+
+const sourceRevision = async () => createHash('sha256').update(await readFile(serverSource)).digest('hex');
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+async function localRequest(method, path, body, timeout) {
+  const { token } = await localConfig();
+  const data = body === undefined ? '' : JSON.stringify(body);
+  return await new Promise((resolve, reject) => {
+    const request = httpRequest(localBase + path, {
+      method,
+      headers: { authorization: 'Bearer ' + token, ...(data ? { 'content-type': 'application/json', 'content-length': Buffer.byteLength(data) } : {}) },
+    }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('error', reject);
+      response.on('end', () => {
+        let payload = null;
+        try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch {}
+        resolve({ status: response.statusCode, payload });
+      });
+    });
+    request.setTimeout(timeout, () => request.destroy(Object.assign(new Error('本机 CC 服务没有响应。'), { code: 'ETIMEDOUT' })));
+    request.on('error', reject);
+    request.end(data);
+  });
+}
+
+async function startLocalServer() {
+  const health = await localRequest('GET', '/api/health', undefined, 3000).catch(() => null);
+  if (health) {
+    if (health.payload?.app !== appName) throw new Error(`端口 ${localPort} 已被其他程序占用，可在 .mcp.json 里用 CC_SIDEBAR_PORT 换一个端口。`);
+    if (health.status !== 200) throw new Error('本机 CC 服务的访问令牌不一致，请运行重载脚本重启服务。');
+    if (health.payload.running || health.payload.revision === await sourceRevision()) return;
+    // An idle service started from an older server.mjs is replaced; a busy one keeps running.
+    await localRequest('POST', '/api/shutdown', undefined, 3000).catch(() => {});
+    for (let attempt = 0; attempt < 50 && await localRequest('GET', '/api/health', undefined, 500).then(() => true, () => false); attempt++) await sleep(100);
+  }
+  const log = await open(localLogFile, 'a');
+  try {
+    spawn(process.execPath, [serverSource, '--serve'], { detached: true, stdio: ['ignore', log.fd, log.fd], windowsHide: true }).unref();
+  } finally {
+    await log.close();
+  }
+  for (let attempt = 0; attempt < 100; attempt++) {
+    await sleep(100);
+    const ready = await localRequest('GET', '/api/health', undefined, 1000).catch(() => null);
+    if (ready?.status === 200 && ready.payload?.app === appName) return;
+  }
+  throw new Error('本机 CC 服务没有启动，详见 ' + localLogFile + '。');
+}
+
+let localServer;
+function ensureLocalServer() {
+  localServer ??= startLocalServer().catch(error => {
+    localServer = undefined;
+    throw error;
+  });
+  return localServer;
+}
+
+async function forward(name, args) {
+  for (let attempt = 0; ; attempt++) {
+    await ensureLocalServer();
+    let response;
+    try {
+      response = await localRequest('POST', '/api/call', { name, arguments: args }, name === 'pick_folder' ? 620000 : 125000);
+    } catch (error) {
+      if (attempt || error.code !== 'ECONNREFUSED') throw error;
+      localServer = undefined;
+      continue;
+    }
+    if (typeof response.payload?.error === 'string') throw new Error(response.payload.error);
+    if (response.status !== 200) throw new Error('本机 CC 服务返回了 HTTP ' + response.status + '。');
+    return response.payload.result;
+  }
+}
+
+function readBody(request, limit) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    request.on('data', chunk => {
+      size += chunk.length;
+      if (size > limit) {
+        reject(new Error('请求内容过大。'));
+        request.destroy();
+      } else chunks.push(chunk);
+    });
+    request.on('error', reject);
+    request.on('end', () => {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(new Error('请求内容不是有效的 JSON。')); }
+    });
+  });
+}
+
+async function serveLocal() {
+  const { token } = await localConfig();
+  const revision = await sourceRevision();
+  const expected = Buffer.from(token);
+  const authorized = value => {
+    const given = Buffer.from(typeof value === 'string' ? value : '');
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  };
+  // The bearer token is the only credential, so any origin (Codex iframes use an opaque one) may call the API.
+  const cors = {
+    'access-control-allow-origin': '*',
+    'access-control-allow-headers': 'authorization, content-type',
+    'access-control-allow-methods': 'GET, POST',
+    'access-control-allow-private-network': 'true',
+    'access-control-max-age': '600',
+  };
+  const send = (response, status, payload) => {
+    response.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...cors });
+    response.end(JSON.stringify(payload));
+  };
+  const active = () => submissions.size + [...runs.values()].filter(run => !run.done).length;
+  // The page embeds the API token. Other sites cannot read it: the Host check blocks DNS rebinding,
+  // the page has no CORS headers, and it refuses to be framed.
+  const page = async (request, response, url) => {
+    if (url.searchParams.has('token')) {
+      url.searchParams.delete('token');
+      response.writeHead(303, { location: url.pathname + url.search, 'cache-control': 'no-store' });
+      return response.end();
+    }
+    response.writeHead(200, {
+      'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+      'x-frame-options': 'DENY', 'content-security-policy': "frame-ancestors 'none'", 'referrer-policy': 'no-referrer',
+    });
+    response.end((await readInterface()).html);
+  };
+  const server = createServer(async (request, response) => {
+    try {
+      // Rejecting other Host headers blocks DNS rebinding from web pages.
+      if (!localHosts.has(request.headers.host)) return send(response, 403, { error: 'Forbidden host.' });
+      const url = new URL(request.url, localBase);
+      if (request.method === 'OPTIONS') {
+        response.writeHead(204, cors);
+        return response.end();
+      }
+      if (url.pathname === '/' && request.method === 'GET') return await page(request, response, url);
+      if (!url.pathname.startsWith('/api/')) return send(response, 404, { error: 'Not found.' });
+      if (!authorized(/^Bearer (\S+)$/.exec(request.headers.authorization || '')?.[1])) return send(response, 401, { app: appName, error: '本机 CC 服务的访问令牌无效。' });
+      if (url.pathname === '/api/health' && request.method === 'GET') return send(response, 200, { app: appName, revision, running: active() });
+      if (url.pathname === '/api/shutdown' && request.method === 'POST') {
+        if (active()) return send(response, 409, { error: 'Claude Code 仍在回复，稍后再重启本机服务。' });
+        send(response, 200, {});
+        server.close();
+        setTimeout(() => process.exit(0), 100);
+        return;
+      }
+      if (url.pathname === '/api/call' && request.method === 'POST') {
+        const { name, arguments: args } = await readBody(request, 64_000_000);
+        try {
+          return send(response, 200, { result: await call(name, args || {}) });
+        } catch (error) {
+          return send(response, 200, { error: error.message });
+        }
+      }
+      send(response, 404, { error: 'Not found.' });
+    } catch (error) {
+      if (response.headersSent) response.destroy();
+      else send(response, 400, { error: error.message });
+    }
+  });
+  server.requestTimeout = 0;
+  server.on('error', error => {
+    console.error(new Date().toISOString(), error.code === 'EADDRINUSE' ? `Port ${localPort} is already in use.` : error);
+    process.exit(1);
+  });
+  server.listen(localPort, '127.0.0.1', () => console.error(new Date().toISOString(), 'codex-cc listening on', localBase));
+}
+
 const killAll = () => { for (const proc of procs.values()) proc.child.kill(); };
 process.on('exit', killAll);
 
-for await (const line of createInterface({ input: process.stdin })) {
-  let request;
-  try { request = JSON.parse(line); } catch { continue; }
-  if (!Object.hasOwn(request, 'id')) continue;
-  const respond = payload => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, ...payload }) + '\n');
-  void handle(request).then(result => respond({ result }), error => respond({ error: { code: error.code === -32601 ? -32601 : -32603, message: error.message } }));
+if (process.argv.includes('--serve')) {
+  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(0));
+  await serveLocal();
+} else if (process.argv.includes('--open')) {
+  await ensureLocalServer();
+  openWithSystem(localBase + '/');
+} else {
+  for await (const line of createInterface({ input: process.stdin })) {
+    let request;
+    try { request = JSON.parse(line); } catch { continue; }
+    if (!Object.hasOwn(request, 'id')) continue;
+    const respond = payload => process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: request.id, ...payload }) + '\n');
+    void handle(request).then(result => respond({ result }), error => respond({ error: { code: error.code === -32601 ? -32601 : -32603, message: error.message } }));
+  }
+  killAll();
+  process.exit(0);
 }
-killAll();
-process.exit(0);

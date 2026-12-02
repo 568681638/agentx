@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="cc-interface-revision" content="__CC_INTERFACE_REVISION__">
+<meta name="cc-local-api" content="__CC_LOCAL_API__">
 <title>codex-cc</title>
 <style>
   :root { color-scheme: light dark; font: 14px/1.55 system-ui, sans-serif; --base:#fbfaf8; --panel:#f3f1ed; --ink:#24211e; --muted:#6c655e; --line:#e3ddd5; --accent:#a84f36; --soft:#f4e5de; --hover:#ebe7e1; }
@@ -50,8 +51,16 @@
   #import-dialog header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
   #import-query { width:100%; margin:10px 0 6px; padding:8px 10px; border:1px solid var(--line); background:var(--base); }
   #import-results { max-height:52vh; overflow:auto; }
-  #import-results button { display:grid; gap:2px; width:100%; padding:8px; text-align:left; }
+  #import-results button { display:grid; gap:2px; width:100%; padding:8px; text-align:left; border-color:transparent; }
   #import-results button:hover { background:var(--hover); }
+  .import-group + .import-group { margin-top:2px; }
+  #import-results .import-heading { position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:6px; padding:6px 8px; font-size:13px; font-weight:600; background:var(--base); }
+  #import-results .import-heading:hover { background:var(--hover); }
+  .import-heading .ico { flex:none; width:14px; height:14px; color:var(--muted); }
+  .import-heading[aria-expanded=true] .chevron { transform:rotate(90deg); }
+  .import-heading span { flex:none; }
+  #import-results .import-heading small { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:normal; color:var(--muted); }
+  .import-group > div { margin:2px 0 4px 15px; padding-inline-start:8px; border-inline-start:1px solid var(--line); }
   #import-results button span, #import-results button small { overflow-wrap:anywhere; }
   #import-status { margin:4px 0; color:var(--muted); }
   .group { margin-bottom:8px; }
@@ -344,9 +353,16 @@
   #infoClose { align-self:flex-start; }
   #infoClose:hover, .info-pages button:hover:enabled, #infoKinds button:hover { background:var(--hover); }
   .info-filters { display:grid; gap:8px; background:var(--panel); }
-  #infoKinds { display:flex; flex-wrap:wrap; gap:4px; }
-  #infoKinds button { white-space:nowrap; }
-  #infoKinds button[aria-pressed=true] { color:var(--accent); background:var(--soft); }
+  #infoKinds, #infoLevels, #import-sources { display:flex; flex-wrap:wrap; gap:4px; }
+  :is(#infoKinds, #infoLevels, #import-sources) button { white-space:nowrap; }
+  :is(#infoKinds, #infoLevels, #import-sources) button[aria-pressed=true] { color:var(--accent); background:var(--soft); }
+  #infoLevels button { padding-block:2px; font-size:12px; }
+  #infoLevels button:hover { background:var(--hover); }
+  #infoLevels small { margin-inline-start:4px; font-variant-numeric:tabular-nums; }
+  .info-labels [data-level=global] { color:light-dark(#3d5a80,#9cb8dc); }
+  .info-labels [data-level=project] { color:var(--accent); }
+  #import-sources { margin-top:10px; }
+  #import-sources button:hover { background:var(--hover); }
   #infoKinds small { margin-inline-start:4px; font-variant-numeric:tabular-nums; }
   #infoSearch { width:100%; min-width:0; border:1px solid var(--line); padding:6px 9px; background:var(--base); }
   #infoWarning { margin:0; overflow-wrap:anywhere; color:var(--accent); }
@@ -372,10 +388,20 @@
   #clipboard-limit-panel { margin:4px 0 8px; padding:8px; border-radius:8px; background:var(--panel); }
   #clipboard-limit { width:12ch; padding:3px 6px; border:1px solid var(--line); background:var(--base); }
   #clipboard-limit-hint { display:block; }
-  #clipboardList { list-style:none; margin:6px 0 0; padding:0; }
-  #clipboardList li { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; padding:8px 0; border-bottom:1px solid var(--line); }
-  #clipboardList li:last-child { border-bottom:0; }
-  #clipboardList p { flex:1 1 180px; min-width:0; margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+  #clipboardList { list-style:none; display:grid; gap:8px; margin:6px 0 0; padding:0; max-height:60vh; overflow:auto; }
+  #clipboardList li { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; gap:6px 8px; padding:8px 10px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+  #clipboardList li:hover { border-color:color-mix(in srgb, var(--accent) 45%, var(--line)); }
+  #clipboard-dialog:not([data-selecting]) .clipboard-check { display:none; }
+  #clipboardList li > :not(.clipboard-check) { grid-column:2; }
+  #clipboard-dialog:not([data-selecting]) #clipboardList li > * { grid-column:1 / -1; }
+  /* Fixed-height preview; click or Enter expands the full text inside the card. */
+  .clipboard-text { position:relative; margin:0; max-height:4.65em; overflow:hidden; white-space:pre-wrap; overflow-wrap:anywhere; font:12px/1.55 ui-monospace,Consolas,monospace; cursor:pointer; border-radius:6px; }
+  .clipboard-text:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .clipboard-text[data-overflow=true]:not([data-expanded=true])::after { content:''; position:absolute; inset:auto 0 0; height:1.6em; background:linear-gradient(transparent, var(--panel)); }
+  .clipboard-text[data-expanded=true] { max-height:40vh; overflow:auto; cursor:auto; }
+  .clipboard-meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; color:var(--muted); font-size:12px; }
+  .clipboard-meta button.clipboard-more { padding:0 4px; color:var(--muted); }
+  .clipboard-meta button.clipboard-more:hover { color:var(--ink); background:var(--hover); }
   .clipboard-actions { display:flex; flex-wrap:wrap; gap:6px; margin-inline-start:auto; }
   .clipboard-actions button:hover:enabled { background:var(--hover); }
   .clipboard-actions button[data-action=delete] { color:var(--accent); }
@@ -449,7 +475,11 @@
   </div>
 </dialog>
 <dialog id="import-dialog" class="rewind-review" aria-labelledby="import-title">
-  <header><strong id="import-title">导入本机 Claude Code 会话</strong><button id="import-close" type="button" aria-label="关闭">✕</button></header>
+  <header><strong id="import-title">导入本机会话</strong><button id="import-close" type="button" aria-label="关闭">✕</button></header>
+  <div id="import-sources" role="group" aria-label="会话来源">
+    <button type="button" data-source="native" aria-pressed="true">Claude Code</button>
+    <button type="button" data-source="codex" aria-pressed="false">Codex</button>
+  </div>
   <input id="import-query" type="search" aria-label="搜索本机历史" placeholder="搜索会话、项目或会话 ID">
   <div id="import-status" role="status"></div>
   <div id="import-results"></div>
@@ -511,6 +541,11 @@
         <button type="button" data-kind="mcp">MCP 服务<small></small></button>
         <button type="button" data-kind="memory">记忆文件<small></small></button>
       </div>
+      <div id="infoLevels" role="group" aria-label="配置范围">
+        <button type="button" data-level="">全部<small></small></button>
+        <button type="button" data-level="global">全局<small></small></button>
+        <button type="button" data-level="project">项目<small></small></button>
+      </div>
       <input id="infoSearch" type="search" aria-label="搜索当前类别" placeholder="搜索当前类别">
       <small id="infoWarning" hidden></small>
     </div>
@@ -560,6 +595,7 @@
   const updatingProjectLayout = new Set();
   const defaultOptions = { mode: 'manual', model: '', effort: '' };
   const draftOptions = new Map(reloaded?.draftOptions);
+  const promptDrafts = new Map(reloaded?.promptDrafts || []);
   let selectionSession = null;
   const selectedMessages = new Set();
   const openTools = new Set();
@@ -571,14 +607,29 @@
     window.parent.postMessage({ jsonrpc: '2.0', method, params, ...(id === undefined ? {} : { id }) }, '*');
   }
 
-  function request(method, params, timeout) {
+  const slowHostText = 'Codex 响应较慢，仍在等待…';
+  let slowRequests = 0;
+
+  function request(method, params, timeout, slowAfter = 8000) {
     const id = ++sequence;
+    const limit = timeout || (method === 'ui/initialize' ? 8000 : 60000);
     return new Promise((resolve, reject) => {
+      // Requests through the Codex host can stall when Codex itself is short on network.
+      let slow = false;
+      const slowTimer = setTimeout(() => {
+        slow = true;
+        if (!slowRequests++) tell(slowHostText);
+      }, Math.min(slowAfter, limit));
+      const settle = () => {
+        clearTimeout(slowTimer);
+        if (slow && !--slowRequests && $('status').textContent === slowHostText) tell('');
+      };
       const timer = setTimeout(() => {
         pending.delete(id);
-        reject(new Error('Codex 未返回插件请求。'));
-      }, timeout || (method === 'ui/initialize' ? 8000 : 60000));
-      pending.set(id, { resolve, reject, timer });
+        settle();
+        reject(new Error('Codex ' + Math.round(limit / 1000) + ' 秒内没有返回插件请求，可能是 Codex 网络较慢。'));
+      }, limit);
+      pending.set(id, { resolve: value => { settle(); resolve(value); }, reject: error => { settle(); reject(error); }, timer });
       post(method, params, id);
     });
   }
@@ -619,9 +670,79 @@
   });
 
   async function call(name, args = {}, timeout) {
-    const result = await request('tools/call', { name, arguments: args }, timeout || (name === 'pick_folder' ? 620000 : 0));
+    if (directApi) {
+      try {
+        return await directCall(name, args, timeout);
+      } catch (error) {
+        // Only a broken local connection falls back to Codex; tool errors are final.
+        // A message may already have reached the service, so it is not resent through Codex.
+        if (!error.unreachable || standalone) throw error;
+        directApi = null;
+        if (name === 'send_message') throw new Error('与本机 CC 服务的连接中断，请确认消息是否已发送后再重试。');
+      }
+    }
+    // poll_events may legitimately wait up to 25 s on the server, so only later replies count as slow.
+    const slowAfter = name === 'pick_folder' ? Infinity : name === 'poll_events' ? (args.wait || 0) + 8000 : 8000;
+    const result = await request('tools/call', { name, arguments: args }, timeout || (name === 'pick_folder' ? 620000 : 0), slowAfter);
     if (result.isError) throw new Error(result.content?.[0]?.text || '调用失败。');
     return result.structuredContent;
+  }
+
+  // The Codex page and the browser page both talk to the local codex-cc service over HTTP.
+  // Inside Codex, tools/call through the host is the fallback when the page cannot reach it.
+  const standalone = window.parent === window;
+  const localApi = (() => {
+    try {
+      const value = JSON.parse(document.querySelector('meta[name=cc-local-api]').content);
+      return typeof value?.base === 'string' && typeof value.token === 'string' ? value : null;
+    } catch { return null; }
+  })();
+  let directApi = null;
+
+  async function directCall(name, args, timeout) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeout || (name === 'pick_folder' ? 620000 : 125000));
+    let response;
+    try {
+      response = await fetch(localApi.base + '/api/call', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + localApi.token, 'content-type': 'application/json' },
+        body: JSON.stringify({ name, arguments: args }),
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+    } catch (error) {
+      throw Object.assign(new Error(controller.signal.aborted ? '本机 CC 服务没有响应。' : '无法连接本机 CC 服务。'), { unreachable: true, cause: error });
+    } finally {
+      clearTimeout(timer);
+    }
+    const payload = await response.json().catch(() => null);
+    if (typeof payload?.error === 'string') throw new Error(payload.error);
+    if (!response.ok) throw Object.assign(new Error('本机 CC 服务返回了 HTTP ' + response.status + '。'), { unreachable: response.status === 401 });
+    return payload.result;
+  }
+
+  async function connectDirect() {
+    if (!localApi) return false;
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3000);
+      const response = await fetch(localApi.base + '/api/health', {
+        headers: { authorization: 'Bearer ' + localApi.token }, signal: controller.signal, cache: 'no-store',
+      }).finally(() => clearTimeout(timer));
+      directApi = response.ok && (await response.json())?.app === 'codex-cc' ? localApi : null;
+    } catch {
+      directApi = null;
+    }
+    return Boolean(directApi);
+  }
+
+  function openInBrowser() {
+    const url = localApi.base + '/' + (session ? '?session=' + session.id : '');
+    if (!supportsOpenLinks) return void window.open(url, '_blank', 'noopener');
+    void request('ui/open-link', { url }, 8000).then(result => {
+      if (result?.isError) fail(new Error('Codex 没有打开浏览器。'));
+    }).catch(fail);
   }
 
   function fail(error) {
@@ -664,6 +785,7 @@
         id: session?.id,
         current,
         draft: promptHistory?.entries.at(-1).value ?? prompt.value,
+        promptDrafts: [...promptDrafts],
         images,
         attachments,
         draftOptions: [...draftOptions],
@@ -693,6 +815,7 @@
   }
 
   function checkInterfaceOnReturn() {
+    if (connected && !standalone && !directApi && document.visibilityState === 'visible') void connectDirect();
     if (connected && document.visibilityState === 'visible' && Date.now() - lastInterfaceCheck >= 500) void checkInterfaceUpdate();
   }
   addEventListener('focus', checkInterfaceOnReturn);
@@ -966,6 +1089,9 @@
       { label: '项目信息', hint: '记忆、Skills 和 MCP 服务', disabled: !connected || busy || !(session?.project || current), run: openInfo },
       '-',
       { label: '刷新界面', disabled: !connected || busy || running, run: reloadInterface },
+      ...(standalone || !localApi ? [] : [{
+        label: '在浏览器中打开', hint: directApi ? '已直连本机服务' : '当前经 Codex 转发', disabled: !connected, run: openInBrowser,
+      }]),
     ]);
   };
 
@@ -1114,7 +1240,37 @@
         updateClipboardToolbar();
       };
       const actions = Object.assign(document.createElement('div'), { className: 'clipboard-actions' });
-      row.append(checkbox, Object.assign(document.createElement('p'), { textContent: preview }), actions);
+      const text = Object.assign(document.createElement('p'), { className: 'clipboard-text', textContent: preview, tabIndex: 0, title: '点击查看全文' });
+      const more = Object.assign(document.createElement('button'), { type: 'button', className: 'clipboard-more', textContent: '展开' });
+      const meta = Object.assign(document.createElement('div'), { className: 'clipboard-meta' });
+      const saved = new Date(Number(entry.slice(0, 13)));
+      meta.append(Object.assign(document.createElement('time'), { textContent: saved.toLocaleString() }), more, actions);
+      let full = null;
+      const toggle = async () => {
+        const open = text.dataset.expanded !== 'true';
+        if (open && full === null) {
+          try {
+            full = (await call('read_clipboard_entry', { entry })).text;
+          } catch (error) {
+            $('clipboardStatus').textContent = error.message;
+            return;
+          }
+          if (!clipboardViewOpen(view)) return;
+        }
+        text.textContent = open ? full : preview;
+        text.dataset.expanded = String(open);
+        text.title = open ? '' : '点击查看全文';
+        more.textContent = open ? '收起' : '展开';
+        if (!open) text.scrollTop = 0;
+      };
+      text.onclick = () => { if (text.dataset.expanded !== 'true' && !getSelection()?.toString()) void toggle(); };
+      text.onkeydown = event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void toggle(); } };
+      more.onclick = () => void toggle();
+      row.append(checkbox, text, meta);
+      requestAnimationFrame(() => {
+        text.dataset.overflow = String(text.scrollHeight > text.clientHeight + 1 || preview.endsWith('…'));
+        more.hidden = text.dataset.overflow !== 'true';
+      });
       for (const [action, label] of [['insert', '插入输入框'], ['copy', '复制'], ['delete', '删除']]) {
         const button = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
         button.dataset.action = action;
@@ -1901,6 +2057,19 @@
       viewed ? '已查看 ' + viewed + ' 张图像' : ''].filter(Boolean).join('\n');
   }
 
+  function editUserMessage(message) {
+    if (message.role !== 'user') return;
+    savePromptDraft();
+    prompt.value = message.text || '';
+    prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+    images = message.images ? [...message.images] : [];
+    attachments = message.files ? [...message.files] : [];
+    renderThumbs();
+    updateControls();
+    prompt.focus({ preventScroll: true });
+    tell('已载入消息，可编辑后重新发送');
+  }
+
   function openMessageMenu(event, article, text, actions) {
     if (event.defaultPrevented || !(event.target instanceof Element) ||
         event.target.closest('input, textarea, select, [contenteditable]')) return;
@@ -2033,8 +2202,12 @@
     const footer = Object.assign(document.createElement('footer'), { className: 'reply-footer' });
     const plain = message.role === 'user' ? messageBodyForCopy(message) : messageTextForCopy(message);
     if (plain) footer.append(Object.assign(copyButton(() => plain, '复制整条消息'), { className: 'copy replycopy' }));
+    if (message.role === 'user') footer.append(Object.assign(document.createElement('button'), {
+      type: 'button', className: 'copy', textContent: '编辑', onclick: () => editUserMessage(message),
+    }));
     footer.append(select);
     const actions = [{ label: '多选消息', run: selectMessage }];
+    if (message.role === 'user') actions.unshift({ label: '编辑消息', run: () => editUserMessage(message) });
     const addAction = (label, run) => {
       actions.push({ label, run });
       footer.append(Object.assign(document.createElement('button'), { type: 'button', className: 'copy', textContent: label, onclick: run }));
@@ -2440,6 +2613,7 @@
   function projectMenu(project, hasSessions) {
     return [
       { label: '新建会话', run: () => startNew(project) },
+      { label: '项目信息', hint: '记忆、Skills 和 MCP 服务', disabled: !connected || busy, run: () => openInfo('skills', project) },
       { label: '重命名', hint: '只改显示名称，不改文件夹', run: () => renameProject(project) },
       { label: '复制路径', run: () => copyText(project).then(() => tell('已复制：' + project), fail) },
       { label: '在文件资源管理器中打开', run: () => perform(() => call('open_folder', { project })) },
@@ -2672,6 +2846,7 @@
   }
 
   function startNew(project) {
+    savePromptDraft();
     promptLatinRecoveryEnabled = true;
     watchId = null;
     running = false;
@@ -2679,7 +2854,7 @@
     session = null;
     current = project;
     promptHistory = null;
-    $('prompt').value = '';
+    loadPromptDraft('project:' + project);
     images = [];
     attachments = [];
     renderThumbs();
@@ -2692,12 +2867,14 @@
   async function openSession(id) {
     if (busy || !connected || session?.id === id) return;
     await perform(async () => {
+      savePromptDraft();
       const opened = await call('read_session', { id });
       restoreHistoryDraft();
       watchId = null;
       running = false;
       renderQueue(opened.queued || []);
       session = opened.session;
+      loadPromptDraft(session.id);
       promptLatinRecoveryEnabled = true;
       current = session.project;
       commandsFor(current);
@@ -2717,25 +2894,61 @@
   let importSearch = 0;
   let importTimer;
   let importing = false;
+  let importSource = 'native';
+  const importExpanded = new Set();
+  const importSources = [...$('import-sources').children];
+  for (const button of importSources) button.onclick = () => {
+    if (importing || importSource === button.dataset.source) return;
+    importSource = button.dataset.source;
+    for (const item of importSources) item.setAttribute('aria-pressed', String(item === button));
+    void loadNativeSessions();
+  };
 
   async function loadNativeSessions() {
     const sequence = ++importSearch;
     importStatus.textContent = '正在读取本机历史…';
     importResults.replaceChildren();
     try {
-      const { sessions: choices, hasMore } = await call('list_native_sessions', { query: importQuery.value });
+      const { sessions: choices, hasMore } = await call(importSource === 'codex' ? 'list_codex_sessions' : 'list_native_sessions', { query: importQuery.value });
       if (sequence !== importSearch || !importDialog.open) return;
       importStatus.textContent = !choices.length ? '没有找到可导入的会话。'
         : hasMore ? '显示最近 80 条匹配会话，可继续缩小搜索范围。' : '选择一条会话导入。';
-      importResults.replaceChildren(...choices.map(choice => {
-        const button = Object.assign(document.createElement('button'), { type: 'button' });
-        const title = Object.assign(document.createElement('span'), { textContent: choice.title });
-        const details = Object.assign(document.createElement('small'), {
-          textContent: choice.project + ' · ' + new Date(choice.updated).toLocaleString(),
-        });
-        button.append(title, details);
-        button.onclick = () => void importSelectedSession(choice.id);
-        return button;
+      // Group like the session directory: projects ordered by their most recent conversation.
+      const groups = new Map();
+      for (const choice of choices) {
+        if (!groups.has(choice.project)) groups.set(choice.project, []);
+        groups.get(choice.project).push(choice);
+      }
+      // Projects start collapsed; a search expands every matching project.
+      const searching = Boolean(importQuery.value.trim());
+      importResults.replaceChildren(...[...groups].map(([project, items], index) => {
+        const group = Object.assign(document.createElement('section'), { className: 'import-group' });
+        const list = Object.assign(document.createElement('div'), { id: 'import-group-' + index });
+        const expanded = searching || importExpanded.has(project);
+        list.hidden = !expanded;
+        const heading = Object.assign(document.createElement('button'), { type: 'button', className: 'import-heading', title: project });
+        heading.setAttribute('aria-expanded', String(expanded));
+        heading.setAttribute('aria-controls', list.id);
+        const chevron = icon('right');
+        chevron.classList.add('chevron');
+        heading.append(chevron, icon('folder'), Object.assign(document.createElement('span'), { textContent: names[project] || base(project) }),
+          Object.assign(document.createElement('small'), { textContent: items.length + ' 条 · ' + project }));
+        heading.onclick = () => {
+          const open = list.hidden;
+          list.hidden = !open;
+          heading.setAttribute('aria-expanded', String(open));
+          if (open) importExpanded.add(project); else importExpanded.delete(project);
+        };
+        group.append(heading, list);
+        list.append(...items.map(choice => {
+          const button = Object.assign(document.createElement('button'), { type: 'button' });
+          const title = Object.assign(document.createElement('span'), { textContent: choice.title });
+          const details = Object.assign(document.createElement('small'), { textContent: new Date(choice.updated).toLocaleString() });
+          button.append(title, details);
+          button.onclick = () => void importSelectedSession(choice.id);
+          return button;
+        }));
+        return group;
       }));
     } catch (error) {
       if (sequence === importSearch && importDialog.open) importStatus.textContent = error.message;
@@ -2746,9 +2959,9 @@
     if (importing) return;
     importing = true;
     importQuery.disabled = true;
-    importStatus.textContent = '正在导入会话…';
+    importStatus.textContent = importSource === 'codex' ? '正在把 Codex 会话转换为 Claude Code 会话…' : '正在导入会话…';
     try {
-      await call('import_native_session', { id });
+      await call(importSource === 'codex' ? 'import_codex_session' : 'import_native_session', { id });
       importDialog.close();
       if (busy) linkedSession = id;
       else await openSession(id);
@@ -2860,10 +3073,13 @@
     let turn = session.messages.length - 1;
     let failure = null;
     let finished = false;
+    let retries = 0;
     while (isWatching()) {
       try {
-        const result = await call('poll_events', { id, version, turn });
+        const result = await call('poll_events', { id, version, turn, wait: 25000 });
         if (!isWatching()) return;
+        if (retries) tell('已恢复连接');
+        retries = 0;
         renderQueue(result.queued || []);
         liveStatus = result.status || '';
         liveTurn = Number.isInteger(result.turn) ? result.turn : null;
@@ -2888,8 +3104,11 @@
           break;
         }
       } catch (error) {
-        failure = error;
-        break;
+        // The reply keeps running in the service, so keep reconnecting instead of giving up.
+        retries++;
+        tell((directApi ? '本机 CC 服务连接中断' : '连接 Codex 较慢') + '，重试中…（第 ' + retries + ' 次）');
+        await new Promise(resolve => setTimeout(resolve, Math.min(500 * 2 ** retries, 10000)));
+        continue;
       }
       await new Promise(resolve => setTimeout(resolve, 30));
     }
@@ -2955,11 +3174,13 @@
   // ---------- 项目信息面板 ----------
   const infoDialog = $('info');
   const infoKinds = [...$('infoKinds').querySelectorAll('button')];
+  const infoLevels = [...$('infoLevels').querySelectorAll('button')];
   const infoPageSize = 25;
   const infoEmpty = { skills: '没有找到可用的 Skills。', mcp: '这个项目没有配置 MCP 服务。', memory: '没有找到 CLAUDE.md。' };
   const mcpStatus = new Map([['connected', '已连接'], ['failed', '连接失败'], ['pending', '连接中'], ['needs-auth', '需要授权'], ['disabled', '已停用']]);
   let projectDetails;
   let infoKind = 'skills';
+  let infoLevel = '';
   let infoPage = 0;
 
   function renderInfoItem(item) {
@@ -2968,6 +3189,7 @@
     const status = infoKind === 'mcp' ? (mcpStatus.get(item.status) || item.status || '未检测') : '';
     labels.append(...[item.scope, item.type, status].filter(Boolean).map(text => {
       const label = Object.assign(document.createElement('small'), { textContent: text });
+      if (text === item.scope) label.dataset.level = item.level;
       if (text === status && item.status === 'connected') label.dataset.live = 'true';
       return label;
     }));
@@ -2986,7 +3208,13 @@
 
   function renderInfoPage() {
     const query = $('infoSearch').value.trim().toLowerCase();
-    const entries = projectDetails[infoKind] || [];
+    const all = projectDetails[infoKind] || [];
+    const entries = infoLevel ? all.filter(entry => entry.level === infoLevel) : all;
+    for (const button of infoLevels) {
+      const level = button.dataset.level;
+      button.querySelector('small').textContent = level ? all.filter(entry => entry.level === level).length : all.length;
+      button.setAttribute('aria-pressed', String(level === infoLevel));
+    }
     const matching = query ? entries.filter(entry => [...Object.values(entry), mcpStatus.get(entry.status) || ''].join(' ').toLowerCase().includes(query)) : entries;
     const pages = Math.max(1, Math.ceil(matching.length / infoPageSize));
     infoPage = Math.max(0, Math.min(infoPage, pages - 1));
@@ -2994,7 +3222,8 @@
     $('infoBody').scrollTop = 0;
     const status = $('infoStatus');
     status.hidden = matching.length > 0 && !query;
-    status.textContent = query ? (matching.length ? '找到 ' + matching.length + ' 项' : '没有符合搜索条件的条目。') : infoEmpty[infoKind];
+    status.textContent = query ? (matching.length ? '找到 ' + matching.length + ' 项' : '没有符合搜索条件的条目。')
+      : infoLevel ? '没有' + (infoLevel === 'global' ? '全局' : '项目') + '范围的条目。' : infoEmpty[infoKind];
     $('infoPages').hidden = pages <= 1;
     $('infoPage').textContent = '第 ' + (infoPage + 1) + ' / ' + pages + ' 页';
     $('infoPrev').disabled = infoPage === 0;
@@ -3002,8 +3231,8 @@
     for (const button of infoKinds) button.setAttribute('aria-pressed', String(button.dataset.kind === infoKind));
   }
 
-  async function openInfo(initialKind = 'skills') {
-    const project = session?.project || current;
+  async function openInfo(initialKind = 'skills', target) {
+    const project = target || session?.project || current;
     if (!project) return fail(new Error('请先选择一个项目。'));
     await perform(async () => {
       $('infoProject').textContent = $('infoProject').title = project;
@@ -3017,6 +3246,7 @@
         projectDetails = await call('project_info', { project });
         if (!infoDialog.open) return;
         infoKind = initialKind;
+        infoLevel = '';
         infoPage = 0;
         for (const button of infoKinds) button.querySelector('small').textContent = projectDetails[button.dataset.kind]?.length || 0;
         const warnings = projectDetails.warnings || [];
@@ -3034,6 +3264,13 @@
     button.onclick = () => {
       infoKind = button.dataset.kind;
       $('infoSearch').value = '';
+      infoPage = 0;
+      renderInfoPage();
+    };
+  }
+  for (const button of infoLevels) {
+    button.onclick = () => {
+      infoLevel = button.dataset.level;
       infoPage = 0;
       renderInfoPage();
     };
@@ -3404,6 +3641,29 @@
     };
   }
 
+  function draftKey() {
+    return session?.id || (current ? 'project:' + current : '');
+  }
+
+  function savePromptDraft() {
+    const key = draftKey();
+    if (!key) return;
+    const entry = readPromptEntry();
+    if (entry.value || images.length || attachments.length) promptDrafts.set(key, { entry, images: [...images], attachments: [...attachments] });
+    else promptDrafts.delete(key);
+  }
+
+  function loadPromptDraft(key, clear = false) {
+    const saved = clear ? null : promptDrafts.get(key);
+    promptHistory = null;
+    if (saved?.entry) writePromptEntry(saved.entry);
+    else prompt.value = '';
+    images = saved?.images ? [...saved.images] : [];
+    attachments = saved?.attachments ? [...saved.attachments] : [];
+    renderThumbs();
+    updateControls();
+  }
+
   function writePromptEntry(entry) {
     prompt.value = entry.value;
     prompt.setSelectionRange(entry.start, entry.end, entry.direction);
@@ -3608,7 +3868,10 @@
   (async () => {
     render();
     try {
-      if (!reloaded) {
+      if (standalone) {
+        directApi = localApi;
+        if (!reloaded) queueSessionLink({ 'openai/deepLink': { url: '/' + location.search } });
+      } else if (!reloaded) {
         const { hostContext, hostCapabilities } = await request('ui/initialize', {
           appInfo: { name: document.title, version: '0.5.0' },
           appCapabilities: {},
@@ -3617,8 +3880,9 @@
         supportsOpenLinks = Boolean(hostCapabilities?.openLinks);
         queueSessionLink(hostContext);
         post('ui/notifications/initialized');
+        await connectDirect();
         if (await checkInterfaceUpdate()) return;
-      }
+      } else await connectDirect();
       connected = true;
       void startInputTrace();
       let restored;
@@ -3626,6 +3890,7 @@
         if (reloaded) {
           current = reloaded.current;
           $('prompt').value = reloaded.draft;
+          for (const [key, value] of reloaded.promptDrafts || []) promptDrafts.set(key, value);
           renderThumbs();
           if (!reloaded.id && !reloaded.draftOptions) {
             const { mode, model, effort } = reloaded;
@@ -3636,6 +3901,7 @@
         if (reloaded?.id) {
           restored = await call('read_session', { id: reloaded.id });
           session = restored.session;
+          loadPromptDraft(session.id);
         }
         commandsFor(session?.project || current);
       });

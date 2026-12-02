@@ -46,7 +46,8 @@ def worker_ids(table):
 def idle_workers():
     table = processes()
     workers = worker_ids(table)
-    if any(parent in workers for _, parent, _ in table):
+    # The detached local service (server.mjs --serve) is replaced by the next worker once it is idle.
+    if any(parent in workers and not command.endswith(server + " --serve") for _, parent, command in table):
         raise SystemExit("Wait for Claude Code to finish and its worker to become idle before reloading.")
     return workers
 
