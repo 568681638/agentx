@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { once } from 'node:events';
-import { access, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, appendFile, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -21,6 +21,11 @@ const layoutFile = join(directory, '..', 'project-layout.json');
 const clipboardDirectory = join(directory, '..', 'clipboard-history');
 const clipboardId = /^\d{13}-[0-9a-f-]{36}\.txt$/;
 const clipboardSettings = join(clipboardDirectory, 'settings.json');
+const inputTraceControl = join(directory, '..', 'input-trace-until');
+const inputTraceLog = join(directory, '..', 'input-trace.jsonl');
+const inputTraceTypes = new Set(['ready', 'host-context', 'window-focus', 'window-blur', 'visibility',
+  'editor-focus', 'editor-blur', 'focus-reset', 'composition-start', 'composition-update', 'composition-end',
+  'key-ime', 'key-other', 'input-composition', 'input-text', 'input-other']);
 const defaultClipboardLimit = 10;
 let lastClipboardTime = 0;
 let clipboardMutation = Promise.resolve();
@@ -60,6 +65,10 @@ const tools = [
     ['list_native_sessions', { query: { type: 'string' } }],
     ['import_native_session', { id: { type: 'string' } }],
     ['read_interface', { revision: { type: 'string' } }],
+    ['input_trace', { view: { type: 'string' }, events: { type: 'array', items: { type: 'object', properties: {
+      type: { type: 'string' }, at: { type: 'integer' }, focused: { type: 'boolean' }, editor: { type: 'boolean' },
+      hidden: { type: 'boolean' }, composing: { type: 'boolean' },
+    } } } }],
     ['list_clipboard', { query: { type: 'string' } }],
     ['record_clipboard', { text: { type: 'string' } }],
     ['read_clipboard_entry', { entry: { type: 'string' } }],
@@ -1149,8 +1158,22 @@ async function readInterface(displayedRevision) {
   return { revision, html: source.replace('__CC_INTERFACE_REVISION__', revision) };
 }
 
+async function inputTrace({ view, events }) {
+  const until = Number(await readFile(inputTraceControl, 'utf8').catch(() => '0'));
+  if (!Number.isSafeInteger(until) || until <= Date.now()) return { until: 0 };
+  if (typeof view === 'string' && /^[a-z0-9]{1,12}$/.test(view) && Array.isArray(events)) {
+    const rows = events.slice(-120).filter(event => event && inputTraceTypes.has(event.type) && Number.isSafeInteger(event.at))
+      .map(({ type, at, focused, editor, hidden, composing }) =>
+        JSON.stringify({ view, type, at, focused: Boolean(focused), editor: Boolean(editor), hidden: Boolean(hidden), composing: Boolean(composing) }));
+    if (rows.length) await appendFile(inputTraceLog, rows.join('\n') + '\n', { encoding: 'utf8', mode: 0o600 });
+  }
+  return { until };
+}
+
 async function call(name, args) {
   switch (name) {
+    case 'input_trace':
+      return await inputTrace(args);
     case 'record_clipboard':
       return await mutateClipboard(() => recordClipboard(args.text));
     case 'set_clipboard_limit':
