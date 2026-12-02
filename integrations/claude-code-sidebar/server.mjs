@@ -2,7 +2,7 @@ import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { once } from 'node:events';
-import { access, appendFile, link, lstat, mkdir, open, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, appendFile, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
 import { homedir } from 'node:os';
 import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -15,7 +15,8 @@ const appName = 'codex-cc';
 // Codex can reuse an app descriptor from another worker during an update.
 const previousResourceUri = /^ui:\/\/claude-code\/chat-v(?:[2-9]|10)\.html$/;
 const mimeType = 'text/html;profile=mcp-app';
-const directory = join(process.env.LOCALAPPDATA || homedir(), 'ClaudeCodeSidebar', 'sessions');
+// CC_SIDEBAR_HOME lets a development copy keep its own sessions, uploads and token.
+const directory = join(process.env.CC_SIDEBAR_HOME || join(process.env.LOCALAPPDATA || homedir(), 'ClaudeCodeSidebar'), 'sessions');
 const projectsFile = join(directory, '..', 'projects.json');
 const namesFile = join(directory, '..', 'project-names.json');
 const layoutFile = join(directory, '..', 'project-layout.json');
@@ -1693,11 +1694,14 @@ async function startLocalServer() {
     await localRequest('POST', '/api/shutdown', undefined, 3000).catch(() => {});
     for (let attempt = 0; attempt < 50 && await localRequest('GET', '/api/health', undefined, 500).then(() => true, () => false); attempt++) await sleep(100);
   }
-  const log = await open(localLogFile, 'a');
-  try {
-    spawn(process.execPath, [serverSource, '--serve'], { detached: true, stdio: ['ignore', log.fd, log.fd], windowsHide: true }).unref();
-  } finally {
-    await log.close();
+  // The service writes its own log. On Windows a child inherits every inheritable handle of its parent,
+  // including the Codex stdio pipe, so it is started through Start-Process, which inherits none.
+  if (process.platform === 'win32') {
+    const quote = value => "'" + value.replace(/'/g, "''") + "'";
+    const command = `Start-Process -WindowStyle Hidden -FilePath ${quote(process.execPath)} -ArgumentList ${quote(`"${serverSource}" --serve`)}`;
+    await exec('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { windowsHide: true, timeout: 15000 });
+  } else {
+    spawn(process.execPath, [serverSource, '--serve'], { detached: true, stdio: 'ignore' }).unref();
   }
   for (let attempt = 0; attempt < 100; attempt++) {
     await sleep(100);
@@ -1751,7 +1755,11 @@ function readBody(request, limit) {
   });
 }
 
+const serviceLog = text => appendFile(localLogFile, new Date().toISOString() + ' ' + text + '\n', 'utf8').catch(() => {});
+
 async function serveLocal() {
+  process.on('uncaughtException', error => serviceLog(error.stack || String(error)).finally(() => process.exit(1)));
+  process.on('unhandledRejection', error => void serviceLog('Unhandled rejection: ' + (error?.stack || error)));
   const { token } = await localConfig();
   const revision = await sourceRevision();
   const expected = Buffer.from(token);
@@ -1822,10 +1830,9 @@ async function serveLocal() {
   });
   server.requestTimeout = 0;
   server.on('error', error => {
-    console.error(new Date().toISOString(), error.code === 'EADDRINUSE' ? `Port ${localPort} is already in use.` : error);
-    process.exit(1);
+    serviceLog(error.code === 'EADDRINUSE' ? `Port ${localPort} is already in use.` : error.stack || String(error)).finally(() => process.exit(1));
   });
-  server.listen(localPort, '127.0.0.1', () => console.error(new Date().toISOString(), 'codex-cc listening on', localBase));
+  server.listen(localPort, '127.0.0.1', () => void serviceLog('codex-cc listening on ' + localBase));
 }
 
 const killAll = () => { for (const proc of procs.values()) proc.child.kill(); };

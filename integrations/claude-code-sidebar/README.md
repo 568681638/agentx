@@ -28,6 +28,8 @@ codex-cc 是独立扩展，通过本机 Claude Code CLI 提供对话。点击左
 - **浏览器**：直接打开 `http://127.0.0.1:47821/`，也可在插件里点「更多操作 → 在浏览器中打开」，或在本目录运行 `node server.mjs --open`（服务没在运行时会先启动它）。浏览器页和插件页共用同一份会话，可以同时打开。地址加 `?session=<会话 ID>` 可直接打开该会话。
 - **鉴权**：API 要求 `Authorization: Bearer` 令牌，令牌保存在 `%LOCALAPPDATA%\ClaudeCodeSidebar\local-server.json`，由服务写进页面。页面本身无需登录：其他网站读不到它（无 CORS 头、禁止嵌入），服务也拒绝非 `127.0.0.1`/`localhost` 的 Host 头，防止 DNS rebinding。本机其他账户也能访问这个端口，多人共用的机器上不要使用。删除令牌文件并重启服务即可更换令牌。
 - **生命周期**：服务独立于 Codex 运行，Codex 退出后浏览器仍可用。MCP 进程发现服务来自旧版 `server.mjs` 且空闲时会替换它；正在回复时保留旧服务，下次空闲再替换。服务日志在同目录的 `local-server.log`。
+- **开发副本**：在单独的 git worktree 里运行 `Start-DevServer.ps1`，它用端口 `47822` 和数据目录 `%LOCALAPPDATA%\ClaudeCodeSidebar-dev`（由 `CC_SIDEBAR_HOME` 指定），不影响 Codex 里安装的插件和它的会话。首次运行会复制一份正式版的会话作为测试数据，加 `-CopyStableData` 可重新复制。Claude Code 自己的原生会话（`~/.claude/projects`）两边共用。
+- Windows 上服务通过 `Start-Process` 启动，不继承父进程的句柄，避免占住 Codex 与 MCP 进程之间的管道。服务自己写日志 `local-server.log`。
 - 流式输出用 25 秒长轮询，有变化立即返回，直连和经 Codex 转发都一样。轮询失败不会中止，按指数退避（最长 10 秒）持续重连，状态栏显示「连接 Codex 较慢，重试中…」，恢复后继续拉取，不丢输出。
 - 经 Codex 转发的请求超过 8 秒未返回时，状态栏显示「Codex 响应较慢，仍在等待…」；60 秒超时的报错会说明可能是 Codex 网络较慢。
 
