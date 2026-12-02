@@ -11,3 +11,4 @@ integrations/feishu-codex/*.tmp
 integrations/claude-code-sidebar/.mcp.json
 .env
 .env.*
+integrations/claude-code-sidebar/dist/

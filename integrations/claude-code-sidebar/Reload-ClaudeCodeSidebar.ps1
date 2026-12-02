@@ -31,7 +31,7 @@ Assert-ClaudeSidebarIdle @(Get-ClaudeSidebarWorkers)
 if ($LASTEXITCODE -ne 0) { throw 'Codex could not install codex-cc.' }
 
 $installedRoot = Join-Path $codexHome "plugins/cache/ai-agent-local/claude-code-sidebar/$($manifest.version)"
-foreach ($file in @('server.mjs', 'chat.html', 'assets/claude-code.png', 'Show-ReplyNotification.ps1', 'Pick-ProjectFolder.ps1', '.mcp.json', '.codex-plugin/plugin.json')) {
+foreach ($file in @('server.mjs', 'agents/claude.mjs', 'agents/codex.mjs', 'agents/shared.mjs', 'remote.mjs', 'terminal.mjs', 'chat.html', 'assets/claude-code.png', 'vendor/codemirror/codemirror.min.js', 'vendor/codemirror/codemirror.min.css', 'vendor/xterm/xterm.js', 'vendor/xterm/xterm.css', 'vendor/xterm/addon-fit.js', 'vendor/node-pty/package.json', 'vendor/node-pty/lib/index.js', 'Show-ReplyNotification.ps1', 'Pick-ProjectFolder.ps1', '.mcp.json', '.codex-plugin/plugin.json')) {
     $sourceHash = (Get-FileHash -LiteralPath (Join-Path $pluginRoot $file)).Hash
     $installedHash = (Get-FileHash -LiteralPath (Join-Path $installedRoot $file)).Hash
     if ($sourceHash -ne $installedHash) { throw "Installed copy of $file differs from the source." }

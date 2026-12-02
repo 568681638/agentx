@@ -1,14 +1,22 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { constants, createReadStream } from 'node:fs';
+import { constants } from 'node:fs';
 import { once } from 'node:events';
-import { access, appendFile, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
+import { access, appendFile, cp, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
 import { homedir } from 'node:os';
-import { basename, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { claudeId, createClaudeAgent, nativeIdPattern, sdkCheckpointEnvironment } from './agents/claude.mjs';
+import { createCodexAgent } from './agents/codex.mjs';
+import { clip, rawStore } from './agents/shared.mjs';
+import { normalizeRemote, remoteLabel, runRemote, shellQuote, testRemote,
+  hashRemote, listRemote, readRemote, writeRemote, gitRemoteDiff, gitRemoteStatus,
+  createRemoteFile, createRemoteDir, removeRemotePath, renameRemotePath,
+  closeRemoteChannels } from './remote.mjs';
+import { createTerminals } from './terminal.mjs';
 
 const resourceUri = 'ui://claude-code/chat.html';
 const appName = 'codex-cc';
@@ -20,6 +28,7 @@ const directory = join(process.env.CC_SIDEBAR_HOME || join(process.env.LOCALAPPD
 const projectsFile = join(directory, '..', 'projects.json');
 const namesFile = join(directory, '..', 'project-names.json');
 const layoutFile = join(directory, '..', 'project-layout.json');
+const remotesFile = join(directory, '..', 'project-remotes.json');
 const clipboardDirectory = join(directory, '..', 'clipboard-history');
 const clipboardId = /^\d{13}-[0-9a-f-]{36}\.txt$/;
 const clipboardSettings = join(clipboardDirectory, 'settings.json');
@@ -40,20 +49,21 @@ const localHosts = new Set(['127.0.0.1:' + localPort, 'localhost:' + localPort])
 const localConfigFile = join(directory, '..', 'local-server.json');
 const localLogFile = join(directory, '..', 'local-server.log');
 const serverSource = fileURLToPath(import.meta.url);
-const modes = ['manual', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions'];
 const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
-const models = ['', 'sonnet', 'opus', 'haiku'];
-const efforts = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
 const runs = new Map();
 const submissions = new Map();
-const procs = new Map();
 const sessionWrites = new Map();
 const settingsChanges = new Set();
 const rewindingProjects = new Set();
-const fileEditTools = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
-const sdkCheckpointEnvironment = () => ({ ...process.env, CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING: 'true' });
 const exec = promisify(execFile);
 const initInfo = new Map();
+const raw = rawStore(uploads);
+const terminals = createTerminals();
+const agents = {
+  claude: createClaudeAgent({ uploads, bump, finishRun, saveToolImages, initInfo, raw, projectContext: project => projectAgentContext(project) }),
+  codex: createCodexAgent({ uploads, bump, finishRun, raw, projectContext: project => projectAgentContext(project) }),
+};
+const { procs } = agents.claude;
 const fileCache = new Map();
 const icons = [{
   src: 'data:image/png;base64,' + await readFile(new URL('./assets/claude-code.png', import.meta.url), 'base64'),
@@ -71,6 +81,7 @@ const tools = [
   },
   ...[
     ['list_sessions', {}],
+    ['list_agents', {}],
     ['set_project_collapsed', { project: { type: 'string' }, collapsed: { type: 'boolean' } }],
     ['list_native_sessions', { query: { type: 'string' } }],
     ['import_native_session', { id: { type: 'string' } }],
@@ -91,10 +102,31 @@ const tools = [
     ['mark_session_read', { id: { type: 'string' }, completedAt: { type: 'number' } }],
     ['rewind_last_turn', { id: { type: 'string' }, checkpoint: { type: 'string' }, confirm: { type: 'boolean' } }],
     ['rewind_to_message', { id: { type: 'string' }, turn: { type: 'integer' }, preview: { type: 'string' } }],
-    ['git_review', { id: { type: 'string' }, file: { type: 'string' } }],
+    ['git_review', { id: { type: 'string' }, file: { type: 'string' }, root: { enum: ['local', 'remote'] } }],
+    ['git_status', { project: { type: 'string' }, root: { enum: ['local', 'remote'] } }],
+    ['git_diff', { project: { type: 'string' }, file: { type: 'string' }, root: { enum: ['local', 'remote'] } }],
+    ['list_dir', { project: { type: 'string' }, path: { type: 'string' }, root: { enum: ['local', 'remote'] } }],
+    ['read_project_file', { project: { type: 'string' }, path: { type: 'string' }, base64: { type: 'boolean' }, root: { enum: ['local', 'remote'] } }],
+    ['write_project_file', { project: { type: 'string' }, path: { type: 'string' }, text: { type: 'string' }, hash: { type: 'string' }, eol: { enum: ['lf', 'crlf'] }, bom: { type: 'boolean' }, force: { type: 'boolean' }, root: { enum: ['local', 'remote'] } }],
+    ['create_project_file', { project: { type: 'string' }, path: { type: 'string' }, root: { enum: ['local', 'remote'] } }],
+    ['create_project_dir', { project: { type: 'string' }, path: { type: 'string' }, root: { enum: ['local', 'remote'] } }],
+    ['delete_project_path', { project: { type: 'string' }, path: { type: 'string' }, root: { enum: ['local', 'remote'] } }],
+    ['rename_project_path', { project: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, root: { enum: ['local', 'remote'] } }],
+    ['reveal_project_path', { project: { type: 'string' }, path: { type: 'string' } }],
+    ['get_project_remote', { project: { type: 'string' } }],
+    ['set_project_remote', { project: { type: 'string' }, remote: { type: 'object' } }],
+    ['remove_project_remote', { project: { type: 'string' } }],
+    ['test_project_remote', { remote: { type: 'object' } }],
+    ['terminal_open', { project: { type: 'string' }, root: { enum: ['local', 'remote'] }, cwd: { type: 'string' }, cols: { type: 'integer' }, rows: { type: 'integer' } }],
+    ['terminal_input', { id: { type: 'string' }, data: { type: 'string' } }],
+    ['terminal_resize', { id: { type: 'string' }, cols: { type: 'integer' }, rows: { type: 'integer' } }],
+    ['terminal_run', { id: { type: 'string' }, command: { type: 'string' } }],
+    ['terminal_poll', { id: { type: 'string' }, offset: { type: 'number' }, wait: { type: 'integer' } }],
+    ['terminal_interrupt', { id: { type: 'string' } }],
+    ['terminal_close', { id: { type: 'string' } }],
     ['read_session', { id: { type: 'string' } }],
-    ['send_message', { id: { type: 'string' }, project: { type: 'string' }, message: { type: 'string' }, images: { type: 'array' }, files: { type: 'array' }, mode: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string' } }],
-    ['set_session_option', { id: { type: 'string' }, option: { enum: ['mode', 'model', 'effort'] }, value: { type: 'string' } }],
+    ['send_message', { id: { type: 'string' }, project: { type: 'string' }, message: { type: 'string' }, images: { type: 'array' }, files: { type: 'array' }, agent: { type: 'string' }, mode: { type: 'string' }, model: { type: 'string' }, effort: { type: 'string' } }],
+    ['set_session_option', { id: { type: 'string' }, option: { enum: ['agent', 'mode', 'model', 'effort'] }, value: { type: 'string' } }],
     ['answer_permission', { id: { type: 'string' }, request: { type: 'string' }, allow: { type: 'boolean' }, always: { type: 'boolean' }, answers: { type: 'object' } }],
     ['add_project', { project: { type: 'string' } }],
     ['remove_project', { project: { type: 'string' } }],
@@ -106,6 +138,7 @@ const tools = [
     ['stop_turn', { id: { type: 'string' }, turn: { type: 'integer', minimum: 0 } }],
     ['delete_session', { id: { type: 'string' } }],
     ['rename_session', { id: { type: 'string' }, title: { type: 'string' } }],
+    ['fork_session', { id: { type: 'string' }, turn: { type: 'integer', minimum: 0 }, agent: { type: 'string' } }],
     ['list_files', { project: { type: 'string' }, query: { type: 'string' } }],
     ['list_commands', { project: { type: 'string' } }],
     ['project_info', { project: { type: 'string' } }],
@@ -116,9 +149,22 @@ const tools = [
   })),
 ];
 
+const sessionBackups = join(directory, '..', 'sessions-v1-backup');
+const checkedBackups = new Set();
+
+// Version 2 keeps one transcript per session and records which native agent sessions have seen it.
+// Older sessions were plain Claude Code sessions whose ID is the Claude session ID.
+function upgradeSession(session) {
+  if (session.version === 2) return session;
+  const { started, ...rest } = session;
+  const native = (started ?? session.messages?.length > 0) ? { claude: { id: session.id, synced: session.messages.length } } : {};
+  return { ...rest, version: 2, agent: 'claude', options: {}, native,
+    messages: (session.messages || []).map(message => message.role === 'assistant' && !message.agent ? { ...message, agent: 'claude' } : message) };
+}
+
 async function loadSession(id) {
   if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id)) throw new Error('无效的会话 ID。');
-  return JSON.parse(await readFile(join(directory, id + '.json'), 'utf8'));
+  return upgradeSession(JSON.parse(await readFile(join(directory, id + '.json'), 'utf8')));
 }
 
 async function clipboardEntries() {
@@ -201,6 +247,17 @@ async function saveSession(session) {
   const data = JSON.stringify(session);
   const write = (sessionWrites.get(session.id) || Promise.resolve()).catch(() => {}).then(async () => {
     await mkdir(directory, { recursive: true });
+    if (!checkedBackups.has(session.id)) {
+      // Keep the original version 1 file before it is first rewritten in the new format.
+      const previous = await readFile(target, 'utf8').catch(() => null);
+      if (previous !== null && JSON.parse(previous).version !== 2) {
+        await mkdir(sessionBackups, { recursive: true });
+        await writeFile(join(sessionBackups, session.id + '.json'), previous, { encoding: 'utf8', flag: 'wx' }).catch(error => {
+          if (error.code !== 'EEXIST') throw error;
+        });
+      }
+      checkedBackups.add(session.id);
+    }
     const temporary = target + '.' + randomUUID() + '.tmp';
     await writeFile(temporary, data, 'utf8');
     await rename(temporary, target);
@@ -219,97 +276,45 @@ async function allSessions() {
   return (await Promise.all(names.filter(name => name.endsWith('.json')).map(name => loadSession(name.slice(0, -5)).catch(() => null)))).filter(Boolean);
 }
 
-const nativeIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const agentOf = id => agents[id] || agents.claude;
 
-async function nativeSessionFiles() {
-  const root = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects');
-  const projects = await readdir(root, { withFileTypes: true }).catch(error => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  });
-  const files = await Promise.all(projects.filter(entry => entry.isDirectory()).map(async entry => {
-    const folder = join(root, entry.name);
-    const entries = await readdir(folder, { withFileTypes: true }).catch(() => []);
-    return Promise.all(entries.filter(item => item.isFile() && item.name.endsWith('.jsonl') &&
-      nativeIdPattern.test(basename(item.name, '.jsonl'))).map(async item => {
-      const path = join(folder, item.name);
-      const info = await stat(path).catch(() => null);
-      return info?.size ? { id: basename(item.name, '.jsonl'), path, updated: info.mtimeMs } : null;
-    }));
-  }));
-  return files.flat().filter(Boolean).sort((a, b) => b.updated - a.updated);
-}
-
-async function readNativeChat(file, summary = false) {
-  const input = createReadStream(file.path, { encoding: 'utf8' });
-  const lines = createInterface({ input, crlfDelay: Infinity });
-  const messages = [];
-  let firstPrompt = '';
-  let title = '';
-  let project = '';
-  try {
-    for await (const line of lines) {
-      let entry;
-      try { entry = JSON.parse(line); } catch { continue; }
-      if (!entry || entry.isSidechain || entry.sessionId !== file.id) continue;
-      if (entry.type === 'custom-title' && typeof entry.customTitle === 'string') title = entry.customTitle;
-      if (entry.type !== 'user' && entry.type !== 'assistant') continue;
-      if (entry.isMeta || entry.isVisibleInTranscriptOnly || entry.toolUseResult || entry.message?.role !== entry.type) continue;
-      const content = entry.message.content;
-      const text = (typeof content === 'string' ? content : Array.isArray(content)
-        ? content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n\n') : '').trim();
-      if (!text || /^<(?:local-command-|command-name>|system-reminder>)/.test(text)) continue;
-      if (!project && typeof entry.cwd === 'string' && isAbsolute(entry.cwd)) project = entry.cwd;
-      if (entry.type === 'user' && !firstPrompt) firstPrompt = text.replace(/\s+/g, ' ').slice(0, 80);
-      if (summary && firstPrompt && project) break;
-      if (!summary) messages.push({ role: entry.type, text });
-    }
-  } finally {
-    lines.close();
-    input.destroy();
+// Native sessions already held by a session here are not offered for import again.
+async function ownedNativeIds(agent) {
+  const owned = new Set((await readdir(directory).catch(() => [])).filter(name => name.endsWith('.json')).map(name => name.slice(0, -5).toLowerCase()));
+  for (const session of await allSessions()) {
+    const id = session.native?.[agent]?.id;
+    if (typeof id === 'string') owned.add(id.toLowerCase());
   }
-  return firstPrompt && project ? { id: file.id, title: title.trim().slice(0, 80) || firstPrompt, project, updated: file.updated, messages } : null;
+  return owned;
 }
 
-async function listNativeSessions(query) {
-  const installed = new Set(await readdir(directory).catch(error => {
-    if (error.code === 'ENOENT') return [];
-    throw error;
-  }));
-  const term = typeof query === 'string' ? query.trim().toLowerCase().slice(0, 200) : '';
-  const sessions = [];
-  const seen = new Set();
-  for (const file of await nativeSessionFiles()) {
-    if (installed.has(file.id + '.json') || seen.has(file.id)) continue;
-    seen.add(file.id);
-    const chat = await readNativeChat(file, true).catch(() => null);
-    if (!chat || ![chat.title, chat.project, chat.id].some(value => value.toLowerCase().includes(term))) continue;
-    if (sessions.length === 80) return { sessions, hasMore: true };
-    const { messages, ...entry } = chat;
-    sessions.push(entry);
-  }
-  return { sessions, hasMore: false };
+async function listHistory(agent, query) {
+  return await agentOf(agent).listHistory(query, await ownedNativeIds(agent));
 }
 
-async function importNativeSession(id) {
+// Imported history becomes an ordinary session. The source agent resumes its own native session;
+// any other agent receives the transcript the first time it is used.
+async function importSession(agent, id) {
   if (typeof id !== 'string' || !nativeIdPattern.test(id)) throw new Error('无效的会话 ID。');
-  const existing = await loadSession(id).catch(error => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
+  if (agent === 'codex') id = id.toLowerCase();
+  const exists = await loadSession(id).then(() => true, error => error.code === 'ENOENT' ? false : Promise.reject(error));
+  if (exists || (await ownedNativeIds(agent)).has(id.toLowerCase())) return { id, imported: false };
+  const chat = await agentOf(agent).readHistory(id);
+  const project = await resolveProject(chat.project).catch(() => {
+    throw new Error('会话的项目目录已不存在：' + chat.project);
   });
-  if (existing) return { id, imported: false };
-  const file = (await nativeSessionFiles()).find(entry => entry.id === id);
-  if (!file) throw new Error('找不到这条本机 Claude Code 会话。');
-  const chat = await readNativeChat(file);
-  if (!chat?.messages.length) throw new Error('这条会话没有可导入的对话。');
-  chat.project = await resolveProject(chat.project);
-  chat.started = true;
+  const session = {
+    version: 2, id, title: chat.title, project, updated: chat.updated || Date.now(), agent,
+    mode: 'manual', model: '', effort: '', options: {}, native: { [agent]: chat.native },
+    messages: chat.messages, importedFrom: { agent, id },
+  };
   await mkdir(directory, { recursive: true });
   const target = join(directory, id + '.json');
   const temporary = target + '.' + randomUUID() + '.tmp';
-  await writeFile(temporary, JSON.stringify(chat), 'utf8');
+  await writeFile(temporary, JSON.stringify(session), 'utf8');
   try {
     await link(temporary, target);
+    checkedBackups.add(id);
     return { id, imported: true };
   } catch (error) {
     if (error.code === 'EEXIST') return { id, imported: false };
@@ -319,164 +324,45 @@ async function importNativeSession(id) {
   }
 }
 
-// Codex conversations are converted into a native Claude Code transcript under the same ID,
-// so the CLI resumes them with full context and the regular native import shows them.
-const codexHome = process.env.CODEX_HOME || join(homedir(), '.codex');
-const codexInjected = /^(?:<(?:environment_context|user_instructions|permissions instructions|turn_aborted|collaboration_mode|skill|subagent_notification|user_shell_command)\b|# AGENTS\.md instructions)/;
-const codexHistoryLimit = 300_000;
-
-async function codexSessionFiles() {
-  const files = [];
-  const walk = async folder => {
-    for (const entry of await readdir(folder, { withFileTypes: true }).catch(() => [])) {
-      const path = join(folder, entry.name);
-      if (entry.isDirectory()) await walk(path);
-      const id = entry.isFile() && /([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\.jsonl$/i.exec(entry.name)?.[1];
-      const info = id && await stat(path).catch(() => null);
-      if (info?.size) files.push({ id: id.toLowerCase(), path, updated: info.mtimeMs });
-    }
-  };
-  await walk(join(codexHome, 'sessions'));
-  await walk(join(codexHome, 'archived_sessions'));
-  return files.sort((a, b) => b.updated - a.updated);
-}
-
-async function codexThreadNames() {
-  const names = new Map();
-  const text = await readFile(join(codexHome, 'session_index.jsonl'), 'utf8').catch(() => '');
-  for (const line of text.split('\n')) {
-    try {
-      const { id, thread_name: name } = JSON.parse(line);
-      if (typeof id === 'string' && typeof name === 'string' && name.trim()) names.set(id.toLowerCase(), name.trim());
-    } catch {}
-  }
-  return names;
-}
-
-const codexText = content => Array.isArray(content)
-  ? content.filter(part => typeof part?.text === 'string').map(part => part.text).join('\n\n').trim() : '';
-
-async function readCodexChat(file, names, summary = false) {
-  const input = createReadStream(file.path, { encoding: 'utf8' });
-  const lines = createInterface({ input, crlfDelay: Infinity });
-  const turns = [];
-  const tools = new Map();
-  let project = '';
-  let firstPrompt = '';
-  const assistant = () => {
-    if (turns.at(-1)?.role !== 'assistant') turns.push({ role: 'assistant', parts: [], timestamp: '' });
-    return turns.at(-1);
-  };
-  try {
-    for await (const line of lines) {
-      let entry;
-      try { entry = JSON.parse(line); } catch { continue; }
-      const item = entry?.payload;
-      if (!item) continue;
-      if (entry.type === 'session_meta') {
-        // Codex may record the same Windows folder with a lowercase drive letter.
-        if (typeof item.cwd === 'string' && isAbsolute(item.cwd)) project = item.cwd.replace(/^[a-z](?=:)/, letter => letter.toUpperCase());
-        continue;
-      }
-      if (entry.type !== 'response_item') continue;
-      if (item.type === 'message' && item.role === 'user') {
-        const text = codexText(item.content);
-        const images = Array.isArray(item.content) ? item.content.filter(part => part?.type === 'input_image').length : 0;
-        if ((!text && !images) || codexInjected.test(text)) continue;
-        if (!firstPrompt) firstPrompt = (text || '[图片]').replace(/\s+/g, ' ').slice(0, 80);
-        if (summary && project) break;
-        turns.push({ role: 'user', text: [text, images ? `[附带 ${images} 张图片，导入时未保留]` : ''].filter(Boolean).join('\n\n'), timestamp: entry.timestamp });
-      } else if (summary || !turns.length) {
-        continue;
-      } else if (item.type === 'message' && item.role === 'assistant') {
-        const text = codexText(item.content);
-        if (text) Object.assign(assistant(), { timestamp: entry.timestamp }).parts.push(text);
-      } else if (['function_call', 'custom_tool_call', 'local_shell_call'].includes(item.type)) {
-        const call = item.arguments ?? item.input ?? item.action?.command ?? '';
-        const note = { text: `〔Codex 工具 ${item.name || 'shell'}〕${clip(typeof call === 'string' ? call : JSON.stringify(call), 400)}` };
-        assistant().parts.push(note);
-        if (item.call_id) tools.set(item.call_id, note);
-      } else if (['function_call_output', 'custom_tool_call_output'].includes(item.type)) {
-        const note = tools.get(item.call_id);
-        const output = typeof item.output === 'string' ? item.output : JSON.stringify(item.output?.content ?? item.output ?? '');
-        if (note) note.text += `\n结果：${clip(output, 400)}`;
-      }
-    }
-  } finally {
-    lines.close();
-    input.destroy();
-  }
-  if (!firstPrompt || !project) return null;
-  const title = (names.get(file.id) || firstPrompt).slice(0, 80);
-  return { id: file.id, title, project, updated: file.updated, turns: summary ? [] : turns.map(turn => turn.role === 'user' ? turn
-    : { role: 'assistant', timestamp: turn.timestamp, text: turn.parts.map(part => typeof part === 'string' ? part : part.text).join('\n\n') || '（这一轮没有文字回复）' }) };
-}
-
-async function listCodexSessions(query) {
-  const installed = new Set(await readdir(directory).catch(() => []));
-  const names = await codexThreadNames();
-  const term = typeof query === 'string' ? query.trim().toLowerCase().slice(0, 200) : '';
-  const sessions = [];
-  for (const file of await codexSessionFiles()) {
-    if (installed.has(file.id + '.json')) continue;
-    const chat = await readCodexChat(file, names, true).catch(() => null);
-    if (!chat || ![chat.title, chat.project, chat.id].some(value => value.toLowerCase().includes(term))) continue;
-    if (sessions.length === 80) return { sessions, hasMore: true };
-    const { turns, ...entry } = chat;
-    sessions.push(entry);
-  }
-  return { sessions, hasMore: false };
-}
-
-async function importCodexSession(id) {
-  if (typeof id !== 'string' || !nativeIdPattern.test(id)) throw new Error('无效的会话 ID。');
-  id = id.toLowerCase();
-  if (await loadSession(id).then(() => true, error => error.code === 'ENOENT' ? false : Promise.reject(error))) return { id, imported: false };
-  if (!(await nativeSessionFiles()).some(entry => entry.id === id)) {
-    const file = (await codexSessionFiles()).find(entry => entry.id === id);
-    if (!file) throw new Error('找不到这条 Codex 会话。');
-    const chat = await readCodexChat(file, await codexThreadNames());
-    if (!chat?.turns.length) throw new Error('这条 Codex 会话没有可导入的对话。');
-    const project = await resolveProject(chat.project).catch(() => {
-      throw new Error('Codex 会话的项目目录已不存在：' + chat.project);
+// A fork is an independent copy of the transcript up to one reply. Both sessions keep going on
+// their own: the fork gets fresh native agent sessions, so the branches never write to each other.
+async function forkSession({ id, turn, agent }) {
+  if (settingsChanges.has(id) || submissions.has(id) || runs.get(id)?.done === false) throw new Error('回复进行中，暂时不能分叉。');
+  const source = await loadSession(id);
+  if (rewindingProjects.has(source.project)) throw new Error('这个项目正在回退文件。');
+  if (!source.messages.length) throw new Error('这个会话还没有内容，无法分叉。');
+  if (turn !== undefined && (!Number.isInteger(turn) || turn < 0 || turn >= source.messages.length)) throw new Error('无法识别要分叉的位置。');
+  if (agent !== undefined && !Object.hasOwn(agents, agent)) throw new Error('不支持的 agent。');
+  const forkId = randomUUID();
+  // File checkpoints belong to the source's Claude session and cannot be used from the fork.
+  const messages = structuredClone(source.messages.slice(0, turn === undefined ? source.messages.length : turn + 1))
+    .map(message => {
+      const copy = { ...message };
+      delete copy.checkpoint;
+      delete copy.rewind;
+      return copy;
     });
-    // Keep the newest turns within budget so the resumed context fits the model window.
-    let turns = chat.turns;
-    let size = 0;
-    let start = turns.length;
-    while (start > 0 && size + turns[start - 1].text.length <= codexHistoryLimit) size += turns[--start].text.length;
-    while (start < turns.length && turns[start].role !== 'user') start++;
-    const omitted = start;
-    turns = turns.slice(start);
-    if (!turns.length) throw new Error('这条 Codex 会话的单轮内容过长，无法导入。');
-    turns[0] = { ...turns[0], text: `[这是从 Codex 导入的会话「${chat.title}」${omitted ? `，较早的 ${omitted} 条记录因长度省略` : ''}。Codex 的工具调用和结果已压缩为摘要。请在此基础上继续。]\n\n` + turns[0].text };
-    const lines = [{ type: 'custom-title', customTitle: chat.title, sessionId: id }];
-    let parentUuid = null;
-    for (const turn of turns) {
-      const uuid = randomUUID();
-      const message = turn.role === 'user' ? { role: 'user', content: turn.text } : {
-        id: 'msg_' + randomUUID().replace(/-/g, ''), type: 'message', role: 'assistant', model: '<synthetic>',
-        content: [{ type: 'text', text: turn.text }], stop_reason: 'end_turn', stop_sequence: null,
-        usage: { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
-      };
-      lines.push({ parentUuid, isSidechain: false, type: turn.role, message, uuid, timestamp: turn.timestamp || new Date().toISOString(),
-        userType: 'external', entrypoint: 'sdk-cli', cwd: project, sessionId: id });
-      parentUuid = uuid;
-    }
-    const folder = join(process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'), 'projects', project.replace(/[^a-zA-Z0-9]/g, '-'));
-    await mkdir(folder, { recursive: true });
-    const target = join(folder, id + '.jsonl');
-    const temporary = target + '.' + randomUUID() + '.tmp';
-    await writeFile(temporary, lines.map(line => JSON.stringify(line)).join('\n') + '\n', 'utf8');
-    try {
-      await link(temporary, target).catch(error => {
-        if (error.code !== 'EEXIST') throw error;
-      });
-    } finally {
-      await unlink(temporary);
-    }
+  const from = join(uploads, source.id);
+  const to = join(uploads, forkId);
+  // Attachments and complete tool details are copied, so the fork keeps working if the source is deleted.
+  const copied = await cp(from, to, { recursive: true, force: false }).then(() => true, error => {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  });
+  if (copied) for (const message of messages) for (const file of message.files || []) {
+    if (typeof file.path === 'string' && file.path.startsWith(from + sep)) file.path = to + file.path.slice(from.length);
   }
-  return await importNativeSession(id);
+  const fork = {
+    version: 2, id: forkId, title: Array.from(source.title || '未命名会话').slice(0, 70).join('') + '（分叉）',
+    project: source.project, updated: Date.now(),
+    agent: source.agent, mode: source.mode, model: source.model, effort: source.effort,
+    ...(source.resolved ? { resolved: source.resolved } : {}),
+    options: structuredClone(source.options || {}), native: {}, messages,
+    ...(source.usage?.cost ? { usage: { cost: source.usage.cost } } : {}),
+  };
+  if (agent !== undefined) switchAgent(fork, agent);
+  await saveSession(fork);
+  return { id: forkId, title: fork.title, agent: fork.agent };
 }
 
 async function readProjects() {
@@ -490,6 +376,107 @@ async function writeProjects(list) {
 
 async function readNames() {
   try { return JSON.parse(await readFile(namesFile, 'utf8')); } catch { return {}; }
+}
+
+// Project remotes are keyed by the canonical local project path. The local folder stays
+// the project identity for sessions; the remote is an optional second view of the same work.
+async function readProjectRemotes() {
+  try {
+    const value = JSON.parse(await readFile(remotesFile, 'utf8'));
+    return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+let remoteWrites = Promise.resolve();
+function writeProjectRemotes(value) {
+  const update = remoteWrites.then(async () => {
+    await mkdir(directory, { recursive: true });
+    const temporary = remotesFile + '.' + randomUUID() + '.tmp';
+    try {
+      await writeFile(temporary, JSON.stringify(value, null, 2), 'utf8');
+      await rename(temporary, remotesFile);
+    } finally {
+      await unlink(temporary).catch(() => {});
+    }
+  });
+  remoteWrites = update.catch(() => {});
+  return update;
+}
+
+async function projectRemote(project) {
+  const map = await readProjectRemotes();
+  const value = map[project];
+  if (!value) return null;
+  try {
+    return normalizeRemote(value);
+  } catch {
+    return null;
+  }
+}
+
+async function requireProjectRemote(project) {
+  const root = await resolveProject(project);
+  const remote = await projectRemote(root);
+  if (!remote) throw new Error('这个项目还没有绑定远程目录。');
+  return remote;
+}
+
+async function setProjectRemote(project, value) {
+  const root = await resolveProject(project);
+  const remote = normalizeRemote(value);
+  const map = await readProjectRemotes();
+  map[root] = remote;
+  await writeProjectRemotes(map);
+  return { project: root, remote, label: remoteLabel(remote) };
+}
+
+async function removeProjectRemote(project) {
+  const root = await resolveProject(project);
+  const map = await readProjectRemotes();
+  if (!map[root]) return { removed: false };
+  delete map[root];
+  await writeProjectRemotes(map);
+  return { removed: true };
+}
+
+// Extra system context for a new agent process/thread. The agent still runs on this
+// machine; this only explains that the project's remote copy is reached over SSH.
+async function projectAgentContext(project) {
+  let root;
+  let remote;
+  try {
+    root = await resolveProject(project);
+    remote = await projectRemote(root);
+  } catch {
+    return '';
+  }
+  if (!remote) return '';
+  const target = remote.kind === 'manual'
+    ? (remote.user ? remote.user + '@' : '') + remote.host
+    : remote.alias;
+  const ssh = ['ssh', '-T'];
+  if (remote.kind === 'manual') {
+    if (remote.port && remote.port !== 22) ssh.push('-p', String(remote.port));
+    if (remote.identityFile) ssh.push('-i', shellQuote(remote.identityFile));
+  }
+  ssh.push(shellQuote(target));
+  const cd = 'cd -- ' + shellQuote(remote.directory);
+  return [
+    '## Remote project binding',
+    '',
+    'The user configured this remote binding in the app for this project. It is authoritative for every conversation in this project. If an earlier message in this conversation mentions a different remote binding, this one replaces it.',
+    '',
+    'This project has two working copies:',
+    '- Local (where you run): ' + root,
+    '- Remote over SSH: ' + remoteLabel(remote) + ':' + remote.directory,
+    '',
+    'When the user asks about or edits this project, operate on the remote working copy through SSH. Do not start another agent, Node process, or Claude/Codex CLI on the remote host.',
+    'Run commands like:',
+    '  ' + ssh.join(' ') + ' ' + shellQuote(cd + ' && <command>'),
+    'Run git in the remote directory as well (for example `git -C` inside the remote shell). The local copy is still available when the user explicitly asks for it.',
+  ].join('\n');
 }
 
 async function readCollapsedProjects() {
@@ -562,6 +549,35 @@ function openWithSystem(target) {
   child.unref();
 }
 
+// Edge is installed with Windows, so a desktop window costs nothing beyond a shortcut.
+async function edgeExecutable() {
+  if (process.env.CC_SIDEBAR_EDGE) return process.env.CC_SIDEBAR_EDGE;
+  if (process.platform !== 'win32') return '';
+  for (const base of [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA]) {
+    if (!base) continue;
+    const candidate = join(base, 'Microsoft', 'Edge', 'Application', 'msedge.exe');
+    if (await access(candidate).then(() => true, () => false)) return candidate;
+  }
+  return '';
+}
+
+// --app opens a chromeless window with its own taskbar entry; the dedicated profile keeps
+// app history and cache out of the user's normal browser profile.
+async function openDesktopWindow(target) {
+  const edge = await edgeExecutable();
+  if (!edge) return openWithSystem(target);
+  const size = /^\d{3,5},\d{3,5}$/.test(process.env.CC_SIDEBAR_WINDOW_SIZE || '') ? process.env.CC_SIDEBAR_WINDOW_SIZE : '1440,920';
+  const child = spawn(edge, [
+    '--app=' + target,
+    '--user-data-dir=' + join(directory, '..', 'desktop-profile'),
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--window-size=' + size,
+  ], { detached: true, stdio: 'ignore', windowsHide: false });
+  child.on('error', () => openWithSystem(target));
+  child.unref();
+}
+
 async function resolveProject(value) {
   const project = typeof value === 'string' ? value.trim() : '';
   if (!isAbsolute(project) || project.startsWith('\\\\')) throw new Error('请输入本机项目的绝对路径。');
@@ -569,11 +585,6 @@ async function resolveProject(value) {
   if (!resolved || !(await stat(resolved)).isDirectory()) throw new Error('项目目录不存在。');
   return resolved;
 }
-
-const clip = (value, limit) => {
-  const text = typeof value === 'string' ? value : JSON.stringify(value) ?? '';
-  return text.length > limit ? text.slice(0, limit) + '…' : text;
-};
 
 // ---------- 运行状态：版本号变化时唤醒长轮询 ----------
 function bump(run) {
@@ -596,132 +607,7 @@ function waitChange(run, ms) {
 }
 
 function pendingOf(run) {
-  return [...run.requests].map(([id, request]) => {
-    const input = request.input || {};
-    const base = { id, toolUseId: request.tool_use_id, tool: request.display_name || request.tool_name, canAlways: Boolean(request.permission_suggestions?.length) };
-    if (request.tool_name === 'AskUserQuestion') {
-      return { ...base, kind: 'question', questions: (input.questions || []).slice(0, 4).map(q => ({
-        header: clip(q.header || '', 40),
-        question: clip(q.question || '', 400),
-        multiSelect: Boolean(q.multiSelect),
-        options: (q.options || []).slice(0, 8).map(o => ({ label: clip(o.label || '', 120), description: clip(o.description || '', 300) })),
-      })) };
-    }
-    if (request.tool_name === 'ExitPlanMode') return { ...base, kind: 'plan', plan: clip(input.plan || '', 8000) };
-    return {
-      ...base,
-      kind: 'tool',
-      detail: clip(input.command ?? input.file_path ?? input.pattern ?? input.path ?? input.url ?? '', 300),
-      input: clip(JSON.stringify(input, null, 2), 1500),
-    };
-  });
-}
-
-const visibleContent = (type, data) => type === 'text' ? data?.text : type === 'thinking' ? data?.thinking : undefined;
-
-function streamContent(run, frame) {
-  if (frame?.type === 'message_start') run.streaming.clear();
-  const content = frame?.type === 'content_block_start' ? frame.content_block :
-    frame?.type === 'content_block_delta' ? frame.delta : null;
-  const type = content?.type?.replace(/_delta$/, '');
-  const value = visibleContent(type, content);
-  if (typeof value !== 'string' || !value) return false;
-  let item = run.streaming.get(frame.index);
-  if (item?.type !== type) {
-    item = { type, text: '', ...(type === 'thinking' ? { id: randomUUID() } : {}) };
-    run.streaming.set(frame.index, item);
-    run.items.push(item);
-  }
-  item.text += value;
-  return true;
-}
-
-// 把 CLI 的 stream-json 事件整理成页面可直接渲染的条目。
-function ingest(proc, event) {
-  const run = proc.run;
-  const session = run.session;
-  if (event.type === 'system' && event.subtype === 'init') {
-    session.started = true;
-    session.resolved = event.model || session.resolved;
-    initInfo.set(session.project, { skills: event.skills || [], mcp: event.mcp_servers || [], commands: event.slash_commands || [] });
-    return;
-  } else if (event.type === 'system' && event.subtype === 'status') {
-    run.status = event.compact_result ? '' : (event.status === 'compacting' ? '正在压缩上下文…' : '');
-  } else if (event.type === 'system' && event.subtype === 'compact_boundary') {
-    const before = event.compact_metadata?.pre_tokens;
-    run.items.push({ type: 'note', text: '已压缩上下文' + (before ? '（压缩前 ' + before + ' tokens）' : '') });
-  } else if (event.type === 'stream_event') {
-    if (event.parent_tool_use_id || !streamContent(run, event.event)) return;
-  } else if (event.type === 'assistant') {
-    const usage = event.message?.usage;
-    if (usage && !event.parent_tool_use_id) run.context = (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0) + (usage.cache_read_input_tokens || 0);
-    for (const block of event.message?.content || []) {
-      if (block.type === 'text' || (block.type === 'thinking' && !event.parent_tool_use_id)) {
-        const value = visibleContent(block.type, block);
-        const streamed = !event.parent_tool_use_id && [...run.streaming].find(([, item]) => item.type === block.type);
-        if (streamed) {
-          const [index, item] = streamed;
-          if (typeof value === 'string' && value) item.text = value;
-          run.streaming.delete(index);
-        } else if (typeof value === 'string' && value.trim()) {
-          run.items.push({ type: block.type, text: value, ...(block.type === 'thinking' ? { id: randomUUID() } : {}) });
-        }
-      } else if (block.type === 'tool_use') {
-        const input = block.input || {};
-        const detail = block.name === 'AskUserQuestion' ? input.questions?.[0]?.question : input.command ?? input.file_path ?? input.pattern ?? input.path ?? input.url ?? input;
-        const item = { type: 'tool', id: block.id, name: block.name, detail: clip(typeof detail === 'string' ? detail.split('\n')[0] : detail, 200) };
-        if (!event.parent_tool_use_id && fileEditTools.has(block.name)) {
-          const path = input.file_path ?? input.notebook_path;
-          if (typeof path === 'string' && path) run.editPaths.set(block.id, path);
-        }
-        if (!['Write', 'Edit', 'MultiEdit', 'TodoWrite', 'AskUserQuestion'].includes(block.name)) item.input = clip(typeof (input.command ?? input.prompt) === 'string' ? (input.command ?? input.prompt) : JSON.stringify(input, null, 2), 4000);
-        if (block.name === 'Write' && typeof input.content === 'string') item.content = clip(input.content, 20000);
-        if (block.name === 'Edit' && typeof input.new_string === 'string') item.diff = { old: clip(input.old_string ?? '', 3000), new: clip(input.new_string, 3000) };
-        if (block.name === 'MultiEdit' && Array.isArray(input.edits)) item.diff = { old: clip(input.edits.map(edit => edit.old_string ?? '').join('\n⋯\n'), 3000), new: clip(input.edits.map(edit => edit.new_string ?? '').join('\n⋯\n'), 3000) };
-        if (block.name === 'TodoWrite' && Array.isArray(input.todos)) item.todos = input.todos.slice(0, 30).map(todo => ({ content: clip(todo.content || '', 200), status: todo.status }));
-        run.items.push(item);
-      }
-    }
-  } else if (event.type === 'user') {
-    const content = Array.isArray(event.message?.content) ? event.message.content : [];
-    if (!run.checkpoint && event.isReplay === true && !event.parent_tool_use_id &&
-        typeof event.uuid === 'string' && !content.some(block => block.type === 'tool_result')) run.checkpoint = event.uuid;
-    for (const block of content) {
-      const tool = block.type === 'tool_result' && run.items.find(item => item.id === block.tool_use_id);
-      if (!tool) continue;
-      const parts = Array.isArray(block.content) ? block.content.filter(part => part.type === 'text').map(part => part.text ?? '').join('\n') : block.content;
-      tool.result = clip(parts ?? '', 20000);
-      tool.isError = Boolean(block.is_error);
-      if (!tool.isError && run.editPaths.has(tool.id)) run.editedFiles.add(run.editPaths.get(tool.id));
-      if (!tool.isError && (tool.content !== undefined || tool.diff)) tool.hideResult = true;
-      const images = Array.isArray(block.content) ? block.content.filter(part => part.type === 'image') : [];
-      if (!tool.isError && images.length && tool.imageCount === undefined) {
-        tool.imageCount = images.length;
-        run.previewWrites ??= [];
-        const write = saveToolImages(run, images).then(previews => {
-          tool.images = previews;
-          if (!run.done) bump(run);
-        });
-        run.previewWrites.push(write);
-      }
-    }
-  } else if (event.type === 'control_request' && event.request?.subtype === 'can_use_tool') {
-    run.requests.set(event.request_id, event.request);
-  } else if (event.type === 'control_cancel_request') {
-    run.requests.delete(event.request_id);
-  } else if (event.type === 'result') {
-    run.final = typeof event.result === 'string' ? event.result : null;
-    run.failed = Boolean(event.is_error);
-    run.cost = event.total_cost_usd;
-    run.duration = event.duration_ms;
-    run.window = Object.values(event.modelUsage || {})[0]?.contextWindow;
-    proc.run = null;
-    void finishRun(run, 0);
-    return;
-  } else {
-    return;
-  }
-  bump(run);
+  return [...run.requests].map(([id, request]) => run.adapter.pending(id, request));
 }
 
 async function notifyReplyComplete(session) {
@@ -830,7 +716,7 @@ async function rewindLastTurn({ id, checkpoint, confirm }) {
       throw new Error('有文件在回复完成后发生了变化，已阻止撤销。请先查看这些文件的当前改动。');
     }
     if (confirm !== true) return { files: names };
-    const { stdout } = await exec(await findExecutable(), ['-p', '--resume', id, '--rewind-files', checkpoint], {
+    const { stdout } = await exec(await agents.claude.findExecutable(), ['-p', '--resume', claudeId(current), '--rewind-files', checkpoint], {
       cwd: project, env: sdkCheckpointEnvironment(), timeout: 30_000, windowsHide: true,
     });
     if (!stdout.includes('Files rewound')) throw new Error('Claude Code 未确认文件已恢复。');
@@ -867,12 +753,12 @@ async function rewindToMessage({ id, turn, preview }) {
     if (!known.size) throw new Error('这个检查点之后没有记录到可回退的文件编辑。');
     proc = procs.get(id);
     if (!proc) {
-      proc = await launch(session, true);
-      await sendControl(proc, { subtype: 'initialize' });
+      proc = await agents.claude.launch(session, true);
+      await agents.claude.sendControl(proc, { subtype: 'initialize' });
     }
     clearTimeout(proc.idle);
     const request = { subtype: 'rewind_files', user_message_id: checkpoint };
-    const plan = await sendControl(proc, { ...request, dry_run: true }, 30000);
+    const plan = await agents.claude.sendControl(proc, { ...request, dry_run: true }, 30000);
     if (!plan?.canRewind) throw new Error(plan?.error || 'Claude Code 无法读取这个检查点。');
     if (!Array.isArray(plan.filesChanged) || !plan.filesChanged.length) throw new Error('这个检查点没有需要恢复的文件。');
     const files = (await captureRewindFiles(project, plan.filesChanged).catch(() => null))?.sort((a, b) => a.name.localeCompare(b.name));
@@ -882,7 +768,7 @@ async function rewindToMessage({ id, turn, preview }) {
     const token = createHash('sha256').update(JSON.stringify([id, turn, checkpoint, session.messages.length, files])).digest('hex');
     if (preview === undefined) return { preview: token, files: files.map(file => file.name) };
     if (preview !== token) throw new Error('文件或会话已变化，请重新预览后再回退。');
-    const applied = await sendControl(proc, { ...request, dry_run: false }, 30000);
+    const applied = await agents.claude.sendControl(proc, { ...request, dry_run: false }, 30000);
     if (!applied?.canRewind || applied.skippedLinks) throw new Error(applied?.error || '部分文件可能无法恢复，请查看当前文件。');
     for (const item of later) {
       if (item.rewind) item.rewind.applied = true;
@@ -891,20 +777,53 @@ async function rewindToMessage({ id, turn, preview }) {
     await saveSession(session);
     return { applied: true };
   } finally {
-    if (proc && procs.get(id) === proc) scheduleIdle(proc);
+    if (proc && procs.get(id) === proc) agents.claude.scheduleIdle(proc);
     rewindingProjects.delete(project);
   }
 }
 
-async function gitReview({ id, file }) {
-  const { project } = await loadSession(id);
+async function gitContext(project) {
   const runGit = (cwd, args) => exec('git', ['--no-optional-locks', '--literal-pathspecs', '-c', 'core.fsmonitor=false', ...args], {
     cwd, timeout: 10000, maxBuffer: 2_000_000, windowsHide: true,
   });
   const { stdout: top } = await runGit(project, ['rev-parse', '--show-toplevel']).catch(() => {
     throw new Error('当前项目没有可用的 Git 仓库，请确认 Git 已安装。');
   });
-  const root = top.replace(/\r?\n$/, '');
+  return { root: top.replace(/\r?\n$/, ''), runGit };
+}
+
+async function gitStatus({ project, root: scope }) {
+  if (scope === 'remote') {
+    const remote = await requireProjectRemote(project);
+    const { root, files } = await gitRemoteStatus(remote);
+    return { root, files, remote: true, prefix: posix.relative(root, remote.directory) };
+  }
+  const local = await resolveProject(project);
+  const { root, runGit } = await gitContext(local);
+  const { stdout } = await runGit(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
+  const files = stdout.split('\0').filter(Boolean).map(entry => ({ name: entry.slice(3), status: entry.slice(0, 2) }));
+  return { root, files, prefix: relative(root, local).split(sep).join('/') };
+}
+
+async function reviewRemoteGit(remote, file) {
+  const { root, files } = await gitRemoteStatus(remote);
+  if (file === undefined) return { root, files, remote: true };
+  const entry = files.find(item => item.name === file);
+  if (!entry) throw new Error('该文件的状态已变化，请重新打开 Git 改动。');
+  if (entry.status === '??') {
+    const stdout = await gitRemoteDiff(remote, file, 'untracked');
+    return { untracked: clip(stdout.toString('utf8'), 100000), remote: true };
+  }
+  const [staged, working] = await Promise.all([
+    entry.status[0] === ' ' ? '' : gitRemoteDiff(remote, file, 'staged').then(value => value.toString('utf8')),
+    entry.status[1] === ' ' ? '' : gitRemoteDiff(remote, file, 'working').then(value => value.toString('utf8')),
+  ]);
+  return { staged: clip(staged, 100000), working: clip(working, 100000), remote: true };
+}
+
+async function reviewGit(project, file, scope) {
+  if (scope === 'remote') return await reviewRemoteGit(await requireProjectRemote(project), file);
+  const { root, runGit } = await gitContext(await resolveProject(project));
   const { stdout } = await runGit(root, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
   const files = stdout.split('\0').filter(Boolean).map(entry => ({ name: entry.slice(3), status: entry.slice(0, 2) }));
   if (file === undefined) return { root, files };
@@ -928,10 +847,305 @@ async function gitReview({ id, file }) {
   return { staged: clip(staged, 100000), working: clip(working, 100000) };
 }
 
+async function gitReview({ id, file, root }) {
+  const { project } = await loadSession(id);
+  return await reviewGit(project, file, root);
+}
+
+async function gitDiff({ project, file, root }) {
+  return await reviewGit(project, file, root);
+}
+
+// ---------- 文件浏览：目录树、只读预览和保存 ----------
+const hiddenName = name => name.startsWith('.') && !['.claude', '.github'].includes(name);
+
+// Resolve a page-supplied relative path without letting it escape the project.
+function projectPath(root, value, { allowRoot = false } = {}) {
+  const text = typeof value === 'string' ? value.trim().replace(/\\/g, '/') : '';
+  const name = text.replace(/^\/+/, '');
+  if (!name) {
+    if (allowRoot) return { name: '', absolute: root };
+    throw new Error('请选择项目里的文件。');
+  }
+  if (isAbsolute(name) || name.split('/').some(part => part === '..' || part.toLowerCase() === '.git')) {
+    throw new Error('路径超出项目范围。');
+  }
+  const absolute = resolve(root, name);
+  const rel = relative(root, absolute);
+  if (!rel || rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)) throw new Error('路径超出项目范围。');
+  return { name: rel.split(sep).join('/'), absolute };
+}
+
+// Remote paths are validated as plain relative POSIX paths. The remote shell reads the
+// script from stdin and every path is quoted, but rejecting ".." keeps the view inside
+// the bound directory even if a remote command misbehaves.
+function remoteRelative(value, { allowRoot = false } = {}) {
+  const text = typeof value === 'string' ? value.trim().replace(/\\/g, '/') : '';
+  const name = text.replace(/^\/+/, '').replace(/\/{2,}/g, '/');
+  if (!name) {
+    if (allowRoot) return '';
+    throw new Error('请选择项目里的文件。');
+  }
+  if (/[\0\r\n]/.test(name) || name.split('/').some(part => part === '..' || part.toLowerCase() === '.git')) {
+    throw new Error('路径超出项目范围。');
+  }
+  return name;
+}
+
+function textDetails(buffer) {
+  const bom = buffer.length >= 3 && buffer[0] === 0xEF && buffer[1] === 0xBB && buffer[2] === 0xBF;
+  const body = bom ? buffer.subarray(3) : buffer;
+  const sample = body.subarray(0, 200000).toString('utf8');
+  return { hash: createHash('sha256').update(buffer).digest('hex'), bom, eol: sample.includes('\r\n') ? 'crlf' : 'lf', body };
+}
+
+// The page edits normalized "\n" text; saving restores the file's own line endings and BOM.
+function encodeEditedText(text, eol, bom) {
+  let value = String(text ?? '').replace(/^﻿/, '').replace(/\r\n?/g, '\n');
+  if (eol === 'crlf') value = value.replace(/\n/g, '\r\n');
+  if (bom === true) value = '﻿' + value;
+  return Buffer.from(value, 'utf8');
+}
+
+async function listDir({ project, path, root: scope }) {
+  if (scope === 'remote') {
+    const remote = await requireProjectRemote(project);
+    const name = remoteRelative(path, { allowRoot: true });
+    const { root, entries, truncated } = await listRemote(remote, name);
+    const found = [];
+    for (const entry of entries) {
+      if (skipDirs.has(entry.name) || hiddenName(entry.name)) continue;
+      const child = name ? name + '/' + entry.name : entry.name;
+      if (entry.dir) found.push({ name: entry.name, path: child + '/', dir: true });
+      else found.push({ name: entry.name, path: child, dir: false });
+    }
+    found.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    return { root, path: name, entries: found.slice(0, 2000), truncated: truncated || found.length > 2000, remote: true };
+  }
+  const root = await resolveProject(project);
+  const target = projectPath(root, path, { allowRoot: true });
+  const info = await lstat(target.absolute);
+  if (!info.isDirectory()) throw new Error('这不是文件夹。');
+  const found = [];
+  for (const entry of await readdir(target.absolute, { withFileTypes: true })) {
+    if (skipDirs.has(entry.name) || hiddenName(entry.name)) continue;
+    if (entry.isSymbolicLink()) continue;
+    const child = target.name ? target.name + '/' + entry.name : entry.name;
+    if (entry.isDirectory()) found.push({ name: entry.name, path: child + '/', dir: true });
+    else if (entry.isFile()) found.push({ name: entry.name, path: child, dir: false });
+  }
+  found.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  return { root, path: target.name, entries: found.slice(0, 2000), truncated: found.length > 2000 };
+}
+
+async function readProjectFile({ project, path, base64, media, root: scope }) {
+  // Media preview needs more room than an attachment; it is never sent to an agent.
+  const limit = media === true ? 20_000_000 : base64 === true ? 5_000_000 : 2_000_000;
+  const tooBig = '文件超过 ' + Math.round(limit / 1e6) + ' MB，' + (base64 === true ? '请改用 @ 引用。' : '暂不支持预览。');
+  let name;
+  let size;
+  let buffer;
+  if (scope === 'remote') {
+    const remote = await requireProjectRemote(project);
+    name = remoteRelative(path);
+    try {
+      ({ size, buffer } = await readRemote(remote, name, limit));
+    } catch (error) {
+      if (error.code === 93) throw new Error(tooBig);
+      throw error;
+    }
+  } else {
+    const root = await resolveProject(project);
+    const target = projectPath(root, path);
+    name = target.name;
+    const info = await lstat(target.absolute).catch(error => {
+      if (error.code === 'ENOENT') throw new Error('文件不存在。');
+      throw error;
+    });
+    if (info.isSymbolicLink() || !info.isFile() || info.nlink !== 1) throw new Error('无法安全读取文件：' + target.name);
+    if (info.size > limit) throw new Error(tooBig);
+    if (relative(target.absolute, await realpath(target.absolute))) throw new Error('无法安全读取文件：' + target.name);
+    size = info.size;
+    buffer = await readFile(target.absolute);
+  }
+  if (base64 === true || media === true) return { path: name, size, data: buffer.toString('base64') };
+  if (buffer.subarray(0, 8000).includes(0)) return { path: name, size, binary: true };
+  const { hash, bom, eol, body } = textDetails(buffer);
+  const text = body.toString('utf8');
+  const clipped = text.length > 400000;
+  return { path: name, size, text: clipped ? text.slice(0, 400000) : text, clipped,
+    editable: !clipped, hash, bom, eol, ...(scope === 'remote' ? { remote: true } : {}) };
+}
+
+async function writeProjectFile({ project, path, text, hash, eol, bom, force, root: scope }) {
+  const buffer = encodeEditedText(text, eol, bom);
+  if (buffer.length > 5_000_000) throw new Error('文件超过 5 MB，暂不支持保存。');
+  const forced = force === true;
+  if (!forced && typeof hash !== 'string') throw new Error('缺少文件校验值，请重新读取文件。');
+  const digest = createHash('sha256').update(buffer).digest('hex');
+  if (scope === 'remote') {
+    const remote = await requireProjectRemote(project);
+    const name = remoteRelative(path);
+    const current = await hashRemote(remote, name);
+    if (!current.exists) return { saved: false, missing: true };
+    if (!forced && current.hash !== hash) return { saved: false, conflict: true, hash: current.hash };
+    await writeRemote(remote, name, buffer);
+    return { saved: true, path: name, size: buffer.length, hash: digest, remote: true };
+  }
+  const root = await resolveProject(project);
+  const target = projectPath(root, path);
+  const info = await lstat(target.absolute).catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (!info || info.isSymbolicLink() || !info.isFile() || info.nlink !== 1) throw new Error('无法安全写入文件：' + target.name);
+  if (relative(target.absolute, await realpath(target.absolute))) throw new Error('无法安全写入文件：' + target.name);
+  const current = await readFile(target.absolute);
+  if (!forced && createHash('sha256').update(current).digest('hex') !== hash) {
+    return { saved: false, conflict: true, hash: createHash('sha256').update(current).digest('hex') };
+  }
+  const temporary = join(dirname(target.absolute), '.' + basename(target.absolute) + '.' + randomUUID() + '.tmp');
+  try {
+    await writeFile(temporary, buffer, { mode: info.mode });
+    await rename(temporary, target.absolute);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+  return { saved: true, path: target.name, size: buffer.length, hash: digest };
+}
+
+// ---------- 文件树操作：新建、重命名、删除、在资源管理器中显示 ----------
+async function assertLocalParent(root, absolute) {
+  const parent = dirname(absolute);
+  const info = await lstat(parent).catch(error => {
+    if (error.code === 'ENOENT') throw new Error('上级文件夹不存在。');
+    throw error;
+  });
+  if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('上级路径不是普通文件夹。');
+  if (relative(parent, await realpath(parent))) throw new Error('上级路径包含符号链接，已拒绝操作。');
+}
+
+async function assertLocalTargetFree(root, absolute) {
+  const info = await lstat(absolute).catch(error => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
+  if (info) throw new Error('已存在同名文件或文件夹。');
+}
+
+async function createProjectFile({ project, path, root: scope }) {
+  if (scope === 'remote') {
+    const remote = await requireProjectRemote(project);
+    const name = remoteRelative(path);
+    await createRemoteFile(remote, name);
+    return { created: true, path: name, remote: true };
+  }
+  const root = await resolveProject(project);
+  const target = projectPath(root, path);
+  await assertLocalParent(root, target.absolute);
+  await assertLocalTargetFree(root, target.absolute);
+  await writeFile(target.absolute, Buffer.alloc(0), { flag: 'wx' });
+  return { created: true, path: target.name };
+}
+
+async function createProjectDir({ project, path, root: scope }) {
+  if (scope === 'remote') {
+    const remote = await requireProjectRemote(project);
+    const name = remoteRelative(path);
+    await createRemoteDir(remote, name);
+    return { created: true, path: name, remote: true };
+  }
+  const root = await resolveProject(project);
+  const target = projectPath(root, path);
+  await assertLocalParent(root, target.absolute);
+  await assertLocalTargetFree(root, target.absolute);
+  await mkdir(target.absolute);
+  return { created: true, path: target.name };
+}
+
+async function deleteProjectPath({ project, path, root: scope }) {
+  if (scope === 'remote') {
+    const remote = await requireProjectRemote(project);
+    const name = remoteRelative(path);
+    await removeRemotePath(remote, name);
+    return { deleted: true, path: name, remote: true };
+  }
+  const root = await resolveProject(project);
+  const target = projectPath(root, path);
+  const info = await lstat(target.absolute).catch(error => {
+    if (error.code === 'ENOENT') throw new Error('文件或文件夹不存在。');
+    throw error;
+  });
+  if (info.isSymbolicLink()) throw new Error('无法删除符号链接。');
+  if (relative(target.absolute, await realpath(target.absolute))) throw new Error('路径包含符号链接，已拒绝删除。');
+  await rm(target.absolute, { recursive: info.isDirectory(), force: false });
+  return { deleted: true, path: target.name };
+}
+
+async function renameProjectPath({ project, from, to, root: scope }) {
+  if (scope === 'remote') {
+    const remote = await requireProjectRemote(project);
+    const source = remoteRelative(from);
+    const target = remoteRelative(to);
+    if (target === source) return { renamed: true, from: source, to: target, remote: true };
+    await renameRemotePath(remote, source, target);
+    return { renamed: true, from: source, to: target, remote: true };
+  }
+  const root = await resolveProject(project);
+  const source = projectPath(root, from);
+  const target = projectPath(root, to);
+  if (target.name === source.name) return { renamed: true, from: source.name, to: target.name };
+  if (target.name.startsWith(source.name + '/')) throw new Error('不能移动到自己的子目录。');
+  const info = await lstat(source.absolute).catch(error => {
+    if (error.code === 'ENOENT') throw new Error('文件或文件夹不存在。');
+    throw error;
+  });
+  if (info.isSymbolicLink()) throw new Error('无法重命名符号链接。');
+  if (relative(source.absolute, await realpath(source.absolute))) throw new Error('路径包含符号链接，已拒绝重命名。');
+  await assertLocalParent(root, target.absolute);
+  await assertLocalTargetFree(root, target.absolute);
+  await rename(source.absolute, target.absolute).catch(error => {
+    if (error.code === 'EINVAL' || error.code === 'EPERM') throw new Error('无法重命名到这个位置。');
+    throw new Error('重命名失败：' + error.message);
+  });
+  return { renamed: true, from: source.name, to: target.name };
+}
+
+async function revealProjectPath({ project, path }) {
+  const root = await resolveProject(project);
+  const target = projectPath(root, path, { allowRoot: true });
+  const info = await lstat(target.absolute).catch(error => {
+    if (error.code === 'ENOENT') throw new Error('文件或文件夹不存在。');
+    throw error;
+  });
+  let command;
+  let args;
+  if (process.platform === 'win32') {
+    command = 'explorer.exe';
+    args = ['/select,' + target.absolute];
+  } else if (process.platform === 'darwin') {
+    command = 'open';
+    args = ['-R', target.absolute];
+  } else {
+    command = 'xdg-open';
+    args = [info.isDirectory() ? target.absolute : dirname(target.absolute)];
+  }
+  const child = spawn(command, args, { detached: true, stdio: 'ignore', windowsHide: false });
+  child.on('error', () => {});
+  child.unref();
+  return { revealed: true, path: target.name };
+}
+
+async function getProjectRemote(project) {
+  const root = await resolveProject(project);
+  const remote = await projectRemote(root);
+  return { project: root, remote, label: remote ? remoteLabel(remote) : null };
+}
+
 async function finishRun(run, code) {
   if (run.finishing) return;
   run.finishing = true;
-  const { session, proc } = run;
+  const { session, proc, adapter } = run;
   clearTimeout(run.limit);
   await Promise.all(run.previewWrites || []);
   const written = run.items.filter(item => item.type === 'text').map(item => item.text).join('\n\n').trim();
@@ -941,9 +1155,10 @@ async function finishRun(run, code) {
   const failed = !run.stopped && (code !== 0 || run.failed || !text);
   let note = '';
   if (run.stopped) note = '（已停止）';
-  else if (failed) note = run.spawnError || run.final || ('Claude Code 未返回有效回复。' + (proc?.stderr.trim() ? '\n' + proc.stderr.trim().slice(-600) : ''));
+  else if (failed) note = run.spawnError || run.final || (adapter.label + ' 未返回有效回复。' + (proc?.stderr.trim() ? '\n' + proc.stderr.trim().slice(-600) : ''));
   if (note) text = (text ? text + '\n\n' : '') + note;
-  const message = { role: 'assistant', text, items: run.items.filter(item => item.type === 'tool' || item.text.trim()) };
+  const model = run.model || session.resolved;
+  const message = { role: 'assistant', agent: adapter.id, ...(model ? { model } : {}), text, items: run.items.filter(item => item.type === 'tool' || item.text.trim()) };
   if (run.checkpoint) message.checkpoint = run.checkpoint;
   if (run.checkpoint && run.editedFiles.size) {
     const files = await captureRewindFiles(session.project, run.editedFiles).catch(() => null);
@@ -951,6 +1166,8 @@ async function finishRun(run, code) {
   }
   if (note) message.note = note;
   if (failed) message.error = true;
+  // The page only shows shortened tool details; the complete ones go to files for the next agent.
+  await raw.save(session.id, message.items).catch(error => void serviceLog('Could not save tool details: ' + error.message));
   let turnCost = 0;
   if (typeof run.cost === 'number' && proc) {
     turnCost = Math.max(0, run.cost - (proc.cost || 0));
@@ -959,6 +1176,9 @@ async function finishRun(run, code) {
   if (run.duration) message.meta = { ms: run.duration, cost: turnCost };
   session.usage = { cost: (session.usage?.cost || 0) + turnCost, context: run.context ?? session.usage?.context, window: run.window ?? session.usage?.window };
   session.messages.push(message);
+  // The native session has now seen the whole transcript, including this reply.
+  const native = session.native?.[adapter.id];
+  if (native) native.synced = session.messages.length;
   session.updated = Date.now();
   if (!failed && !run.stopped) session.completedAt = session.updated;
   await saveSession(session).catch(() => {});
@@ -966,10 +1186,7 @@ async function finishRun(run, code) {
   run.done = true;
   bump(run);
   if (!failed && !run.stopped) void notifyReplyComplete(session).catch(() => {});
-  if (proc) {
-    proc.run = null;
-    if (procs.get(session.id) === proc) scheduleIdle(proc);
-  }
+  adapter.release(run);
   const next = run.queue.shift();
   if (next) {
     void startRun(session, next, run.queue, run.version + 1);
@@ -980,49 +1197,27 @@ async function finishRun(run, code) {
   }, 300_000).unref();
 }
 
-let executable;
-function findExecutable() {
-  executable ??= (async () => {
-    const configured = process.env.CC_SIDEBAR_CLAUDE_EXECUTABLE;
-    if (configured) {
-      if (!isAbsolute(configured)) throw new Error('Claude Code CLI 的配置路径必须是绝对路径。');
-      await access(configured);
-      return configured;
-    }
-    const npmNative = join(process.env.APPDATA || homedir(), 'npm', 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe');
-    return process.platform === 'win32' ? access(npmNative).then(() => npmNative, () => 'claude.exe') : 'claude';
-  })();
-  return executable;
+const agentDefaults = { mode: 'manual', model: '', effort: '' };
+
+// Each agent keeps its own settings in the session, so switching back restores them.
+function switchAgent(session, agent) {
+  if (!Object.hasOwn(agents, agent)) throw new Error('不支持的 agent。');
+  if (session.agent === agent) return;
+  session.options ??= {};
+  session.options[session.agent] = { mode: session.mode, model: session.model, effort: session.effort, resolved: session.resolved };
+  const saved = session.options[agent] || {};
+  for (const option of Object.keys(agentDefaults)) {
+    session[option] = agents[agent].validate(option, saved[option]) ? saved[option] : agentDefaults[option];
+  }
+  session.agent = agent;
+  if (saved.resolved) session.resolved = saved.resolved;
+  else delete session.resolved;
 }
 
-const configKey = session => [session.mode, session.model, session.effort].join('|');
-
-function scheduleIdle(proc) {
-  clearTimeout(proc.idle);
-  proc.idle = setTimeout(() => proc.child.kill(), 600_000);
-  proc.idle.unref();
-}
-
-function sendControl(proc, request, timeoutMs = 8000) {
-  return new Promise((resolve, reject) => {
-    const request_id = randomUUID();
-    const finish = (error, response) => {
-      clearTimeout(timeout);
-      proc.controls.delete(request_id);
-      if (error) reject(error);
-      else resolve(response);
-    };
-    const timeout = setTimeout(() => finish(new Error('Claude Code 未确认请求。')), timeoutMs);
-    proc.controls.set(request_id, finish);
-    proc.child.stdin.write(JSON.stringify({ type: 'control_request', request_id, request }) + '\n', error => {
-      if (error) finish(new Error('无法向 Claude Code 发送请求。'));
-    });
-  });
-}
+const sessionSettings = session => ({ agent: session.agent, mode: session.mode, model: session.model, effort: session.effort, resolved: session.resolved });
 
 async function setSessionOption(id, option, value) {
-  const allowed = { mode: modes, model: models, effort: efforts };
-  if (!Object.hasOwn(allowed, option) || !allowed[option].includes(value)) throw new Error('不支持的会话设置。');
+  if (!['agent', 'mode', 'model', 'effort'].includes(option)) throw new Error('不支持的会话设置。');
   if (settingsChanges.has(id)) throw new Error('会话设置正在更新。');
   settingsChanges.add(id);
   try {
@@ -1030,118 +1225,32 @@ async function setSessionOption(id, option, value) {
     const active = run && !run.done;
     const session = active ? run.session : await loadSession(id);
     if (rewindingProjects.has(session.project)) throw new Error('这个项目正在回退文件。');
-    const proc = procs.get(id);
-    let actual = value;
-    if (active && !proc) throw new Error('Claude Code 进程已结束，请稍后重试。');
-    if (proc && proc.key === configKey(session)) {
-      const request = {
-        mode: { subtype: 'set_permission_mode', mode: value === 'manual' ? 'default' : value },
-        model: { subtype: 'set_model', model: value || 'default' },
-        effort: { subtype: 'apply_flag_settings', settings: { effortLevel: value || null } },
-      }[option];
-      const applied = await sendControl(proc, request);
-      if (option === 'mode') actual = applied?.mode === 'default' ? 'manual' : (applied?.mode ?? value);
-    } else if (active) {
-      throw new Error('Claude Code 进程正在启动，请稍后重试。');
+    if (option === 'agent') {
+      if (active || submissions.has(id)) throw new Error('回复进行中，暂时不能切换 agent。');
+      switchAgent(session, value);
+    } else {
+      const adapter = agentOf(session.agent);
+      if (!adapter.validate(option, value)) throw new Error('不支持的会话设置。');
+      await adapter.setOption(session, option, value, active);
+      if (option === 'model') delete session.resolved;
     }
-    const previousKey = configKey(session);
-    session[option] = actual;
-    if (option === 'model') delete session.resolved;
-    if (proc?.key === previousKey) proc.key = configKey(session);
     await saveSession(session);
-    return { mode: session.mode, model: session.model, effort: session.effort, resolved: session.resolved };
+    return sessionSettings(session);
   } finally {
     settingsChanges.delete(id);
   }
 }
 
-// 每个会话常驻一个 CLI 进程，连续对话复用它，省去重复启动和重建缓存的时间。
-async function launch(session, resume) {
-  await mkdir(uploads, { recursive: true });
-  const mode = modes.includes(session.mode) ? session.mode : 'manual';
-  const args = [
-    '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
-    '--permission-prompt-tool', 'stdio', '--permission-mode', mode, '--allow-dangerously-skip-permissions', '--replay-user-messages',
-    ...(models.includes(session.model) && session.model ? ['--model', session.model] : []),
-    ...(efforts.includes(session.effort) && session.effort ? ['--effort', session.effort] : []),
-    ...(resume ? ['--resume', session.id] : ['--session-id', session.id]),
-    '--add-dir', uploads,
-  ];
-  const child = spawn(await findExecutable(), args, { cwd: session.project, env: sdkCheckpointEnvironment(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
-  const proc = { child, key: configKey(session), run: null, stderr: '', cost: 0, idle: null, controls: new Map() };
-  child.stderr.setEncoding('utf8').on('data', chunk => { proc.stderr = (proc.stderr + chunk).slice(-4000); });
-  child.stdin.on('error', () => {});
-  let closed = false;
-  const close = (code, spawnError) => {
-    if (closed) return;
-    closed = true;
-    clearTimeout(proc.idle);
-    for (const finish of proc.controls.values()) finish(new Error('Claude Code 已退出，设置变更未确认。'));
-    if (procs.get(session.id) === proc) procs.delete(session.id);
-    const run = proc.run;
-    proc.run = null;
-    if (run && !run.done) {
-      if (spawnError) run.spawnError = spawnError;
-      void finishRun(run, code ?? 1);
-    }
-  };
-  child.on('error', () => close(1, '无法启动本机 Claude Code CLI。'));
-  child.on('close', code => close(code));
-  createInterface({ input: child.stdout.setEncoding('utf8') }).on('line', line => {
-    try {
-      const event = JSON.parse(line);
-      if (event.type === 'control_response') {
-        const { subtype, request_id, response, error } = event.response;
-        proc.controls.get(request_id)?.(subtype === 'success' ? null : new Error(error || 'Claude Code 拒绝了设置变更。'), response);
-      } else if (proc.run) {
-        ingest(proc, event);
-      }
-    } catch {}
-  });
-  procs.set(session.id, proc);
-  return proc;
-}
-
 async function startRun(session, message, queue = [], version = 0) {
-  const resume = session.started ?? session.messages.length > 0;
+  const adapter = agentOf(session.agent);
   const turn = session.messages.length;
   session.messages.push(message);
   session.updated = Date.now();
-  let proc = procs.get(session.id);
-  if (proc && proc.key !== configKey(session)) {
-    proc.run = null;
-    proc.child.kill();
-    procs.delete(session.id);
-    proc = null;
-  }
-  const run = { session, turn, queue, items: [], editPaths: new Map(), editedFiles: new Set(), version, done: false, stopped: false, failed: false, final: null, streaming: new Map(), requests: new Map(), waiters: new Set(), status: '', proc: null };
+  const run = { session, adapter, agent: adapter.id, turn, queue, items: [], editPaths: new Map(), editedFiles: new Set(), version, done: false, stopped: false, failed: false, final: null, streaming: new Map(), requests: new Map(), waiters: new Set(), status: '', proc: null };
   runs.set(session.id, run);
-  clearTimeout(proc?.idle);
   try {
     await saveSession(session);
-    if (proc && procs.get(session.id) !== proc) proc = null;
-    proc ??= await launch(session, resume);
-    clearTimeout(proc.idle);
-    proc.run = run;
-    run.proc = proc;
-    if (run.stopped) {
-      void finishRun(run, 0);
-      return;
-    }
-    run.limit = setTimeout(() => proc.child.kill(), 900_000);
-    const images = message.images || [];
-    const body = [message.text, ...(message.files || []).map(file => '@' + file.path)].filter(Boolean).join('\n');
-    const content = images.length
-      ? [...images.map(({ media_type, data }) => ({ type: 'image', source: { type: 'base64', media_type, data } })), ...(body ? [{ type: 'text', text: body }] : [])]
-      : body;
-    proc.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n', error => {
-      if (error && !run.finishing) {
-        run.spawnError = '无法向 Claude Code 发送消息。';
-        if (procs.get(session.id) === proc) procs.delete(session.id);
-        proc.child.kill();
-        void finishRun(run, 1);
-      }
-    });
+    await adapter.startTurn(run, message);
   } catch (error) {
     run.spawnError = error.message;
     void finishRun(run, 1);
@@ -1390,20 +1499,87 @@ async function call(name, args) {
     case 'set_project_collapsed':
       await setProjectCollapsed(args.project, args.collapsed);
       return {};
+    case 'list_agents':
+      return { agents: await Promise.all(Object.values(agents).map(async adapter => {
+        try {
+          return { id: adapter.id, label: adapter.label, ...(await adapter.options()) };
+        } catch (error) {
+          return { id: adapter.id, label: adapter.label, error: error.message };
+        }
+      })) };
     case 'list_native_sessions':
-      return await listNativeSessions(args.query);
+      return await listHistory('claude', args.query);
     case 'import_native_session':
-      return await importNativeSession(args.id);
+      return await importSession('claude', args.id);
     case 'list_codex_sessions':
-      return await listCodexSessions(args.query);
+      return await listHistory('codex', args.query);
     case 'import_codex_session':
-      return await importCodexSession(args.id);
+      return await importSession('codex', args.id);
     case 'rewind_last_turn':
       return await rewindLastTurn(args);
     case 'rewind_to_message':
       return await rewindToMessage(args);
     case 'git_review':
       return await gitReview(args);
+    case 'git_status':
+      return await gitStatus(args);
+    case 'git_diff':
+      return await gitDiff(args);
+    case 'list_dir':
+      return await listDir(args);
+    case 'read_project_file':
+      return await readProjectFile(args);
+    case 'write_project_file':
+      return await writeProjectFile(args);
+    case 'create_project_file':
+      return await createProjectFile(args);
+    case 'create_project_dir':
+      return await createProjectDir(args);
+    case 'delete_project_path':
+      return await deleteProjectPath(args);
+    case 'rename_project_path':
+      return await renameProjectPath(args);
+    case 'reveal_project_path':
+      return await revealProjectPath(args);
+    case 'get_project_remote':
+      return await getProjectRemote(args.project);
+    case 'set_project_remote': {
+      const project = await resolveProject(args.project);
+      await testRemote(args.remote);
+      return await setProjectRemote(project, args.remote);
+    }
+    case 'remove_project_remote':
+      return await removeProjectRemote(args.project);
+    case 'test_project_remote':
+      return await testRemote(args.remote);
+    case 'terminal_open': {
+      const project = await resolveProject(args.project);
+      const size = { cols: args.cols, rows: args.rows };
+      if (args.root === 'remote') {
+        const remote = await projectRemote(project);
+        if (!remote) throw new Error('这个项目还没有绑定远程目录。');
+        return terminals.open({ root: 'remote', remote, ...size, title: remoteLabel(remote) });
+      }
+      let cwd = project;
+      if (args.cwd) {
+        const target = projectPath(project, args.cwd, { allowRoot: true });
+        if (!(await stat(target.absolute).catch(() => null))?.isDirectory()) throw new Error('终端的工作目录不存在。');
+        cwd = target.absolute;
+      }
+      return terminals.open({ root: 'local', cwd, ...size });
+    }
+    case 'terminal_input':
+      return terminals.input(args.id, args.data);
+    case 'terminal_resize':
+      return terminals.resize(args.id, args.cols, args.rows);
+    case 'terminal_run':
+      return terminals.run(args.id, args.command);
+    case 'terminal_poll':
+      return await terminals.poll(args.id, args.offset, args.wait);
+    case 'terminal_interrupt':
+      return terminals.interrupt(args.id);
+    case 'terminal_close':
+      return terminals.close(args.id);
     case 'read_tool_image': {
       if (typeof args.id !== 'string' || !/^[a-f0-9-]{36}$/i.test(args.id)) throw new Error('无效的会话 ID。');
       const match = typeof args.image === 'string' && /^[a-f0-9-]{36}\.(png|jpeg|gif|webp)$/i.exec(args.image);
@@ -1425,9 +1601,9 @@ async function call(name, args) {
         projects,
         collapsedProjects: await readCollapsedProjects(),
         names: await readNames(),
-        sessions: await Promise.all(sessions.sort((a, b) => b.updated - a.updated).map(async ({ id, title, project, updated, mode, completedAt }) => {
+        sessions: await Promise.all(sessions.sort((a, b) => b.updated - a.updated).map(async ({ id, title, project, updated, agent, mode, completedAt, messages }) => {
           const readAt = completedAt && Number(await readFile(join(uploads, id, 'read-at'), 'utf8').catch(() => '0'));
-          return { id, title, project, updated, mode, completedAt, unread: Boolean(completedAt && completedAt > (readAt || 0)), running: runs.get(id)?.done === false };
+          return { id, title, project, updated, agent, mode, completedAt, messageCount: messages.length, unread: Boolean(completedAt && completedAt > (readAt || 0)), running: runs.get(id)?.done === false };
         })),
       };
     }
@@ -1457,15 +1633,18 @@ async function call(name, args) {
       if (files.length > 5 || files.some(file => typeof file?.name !== 'string' || typeof file.data !== 'string' || file.data.length > 7_000_000)) throw new Error('一次最多 5 个文件，每个不超过约 5 MB。');
       if ((!message && !images.length && !files.length) || message.length > 32_000) throw new Error('请输入 1 到 32000 字的消息。');
       const id = args.id || randomUUID();
-      if (args.mode !== undefined && !modes.includes(args.mode)) throw new Error('不支持的权限模式。');
-      if (args.model !== undefined && !models.includes(args.model)) throw new Error('不支持的模型。');
-      if (args.effort !== undefined && !efforts.includes(args.effort)) throw new Error('不支持的思考强度。');
+      if (args.agent !== undefined && !Object.hasOwn(agents, args.agent)) throw new Error('不支持的 agent。');
       return submitMessage(id, async () => {
         if (settingsChanges.has(id)) throw new Error('会话设置正在更新。');
-        const loaded = args.id
-          ? await loadSession(id)
-          : { id, project: await resolveProject(args.project), title: message.slice(0, 60) || '[文件]', messages: [], started: false };
+        const loaded = args.id ? await loadSession(id) : {
+          version: 2, id, project: await resolveProject(args.project), title: message.slice(0, 60) || '[文件]',
+          agent: args.agent || 'claude', mode: 'manual', model: '', effort: '', options: {}, native: {}, messages: [],
+        };
         if (rewindingProjects.has(loaded.project)) throw new Error('这个项目正在撤销文件改动。');
+        const target = agentOf(args.agent ?? loaded.agent);
+        if (args.mode !== undefined && !target.validate('mode', args.mode)) throw new Error('不支持的权限模式。');
+        if (args.model !== undefined && !target.validate('model', args.model)) throw new Error('不支持的模型。');
+        if (args.effort !== undefined && !target.validate('effort', args.effort)) throw new Error('不支持的思考强度。');
         const saved = [];
         if (files.length) {
           const folder = join(uploads, id);
@@ -1486,8 +1665,12 @@ async function call(name, args) {
           bump(run);
           return { id, queued: true };
         }
+        if (args.agent !== undefined) switchAgent(session, args.agent);
         if (args.mode !== undefined) session.mode = args.mode;
-        if (args.model !== undefined) session.model = args.model;
+        if (args.model !== undefined && args.model !== session.model) {
+          session.model = args.model;
+          delete session.resolved;
+        }
         if (args.effort !== undefined) session.effort = args.effort;
         await startRun(session, turn, [], (run?.version ?? -1) + 1);
         return { id, queued: false };
@@ -1527,7 +1710,7 @@ async function call(name, args) {
       const latest = runs.get(args.id) || run;
       const changedTurn = args.turn !== latest.turn;
       return {
-        done: latest.done, version: latest.version, status: latest.status, turn: latest.turn, stopping: latest.stopped, queued: queuedMessages(latest),
+        done: latest.done, version: latest.version, agent: latest.agent, status: latest.status, turn: latest.turn, stopping: latest.stopped, queued: queuedMessages(latest),
         ...(changedTurn ? { messages: latest.session.messages.slice(0, latest.turn + 1) } : {}),
         ...(changedTurn || latest.version !== args.version ? { items: latest.items, pending: pendingOf(latest), context: latest.context } : {}),
       };
@@ -1536,16 +1719,7 @@ async function call(name, args) {
       const run = runs.get(args.id);
       const request = run?.requests.get(args.request);
       if (!run || run.done || !request) throw new Error('这个请求已失效。');
-      let response;
-      if (request.tool_name === 'AskUserQuestion') {
-        const answers = Object.fromEntries(Object.entries(args.answers || {}).map(([question, value]) => [String(question), Array.isArray(value) ? value.join(', ') : String(value)]));
-        response = args.allow === false ? { behavior: 'deny', message: '用户没有回答这个问题。' } : { behavior: 'allow', updatedInput: { ...request.input, answers } };
-      } else if (args.allow) {
-        response = { behavior: 'allow', updatedInput: request.input, ...(args.always && request.permission_suggestions?.length ? { updatedPermissions: request.permission_suggestions } : {}) };
-      } else {
-        response = { behavior: 'deny', message: '用户拒绝了这次操作。' };
-      }
-      run.proc.child.stdin.write(JSON.stringify({ type: 'control_response', response: { subtype: 'success', request_id: args.request, response } }) + '\n');
+      run.adapter.respond(run, args.request, request, args);
       run.requests.delete(args.request);
       bump(run);
       return {};
@@ -1559,19 +1733,19 @@ async function call(name, args) {
       run.stopped = true;
       run.requests.clear();
       bump(run);
-      const child = run.proc?.child;
-      child?.stdin.write(JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }) + '\n');
-      setTimeout(() => { if (!run.done) child?.kill(); }, 3000).unref();
+      run.adapter.interrupt(run);
       return { stopped: true };
     }
     case 'delete_session':
       if (submissions.has(args.id) || runs.get(args.id)?.done === false) throw new Error('这一会话正在处理消息。');
       if (rewindingProjects.has((await loadSession(args.id)).project)) throw new Error('这个项目正在回退文件。');
       if (submissions.has(args.id) || runs.get(args.id)?.done === false) throw new Error('这一会话正在处理消息。');
-      procs.get(args.id)?.child.kill();
+      for (const adapter of Object.values(agents)) adapter.dispose(args.id);
       await unlink(join(directory, args.id + '.json'));
       await rm(join(uploads, args.id), { recursive: true, force: true });
       return {};
+    case 'fork_session':
+      return await forkSession(args);
     case 'rename_session': {
       if (runs.get(args.id)?.done === false) throw new Error('回复进行中，暂时不能重命名。');
       const title = typeof args.title === 'string' ? args.title.trim().slice(0, 80) : '';
@@ -1658,7 +1832,14 @@ function localConfig() {
   return localConfigLoad;
 }
 
-const sourceRevision = async () => createHash('sha256').update(await readFile(serverSource)).digest('hex');
+// The service is replaced when any of its sources change.
+const sourceRevision = async () => {
+  const hash = createHash('sha256').update(await readFile(serverSource));
+  for (const name of ['claude.mjs', 'codex.mjs', 'shared.mjs']) hash.update(await readFile(new URL('./agents/' + name, import.meta.url)));
+  hash.update(await readFile(new URL('./remote.mjs', import.meta.url)));
+  hash.update(await readFile(new URL('./terminal.mjs', import.meta.url)));
+  return hash.digest('hex');
+};
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function localRequest(method, path, body, timeout) {
@@ -1804,11 +1985,34 @@ async function serveLocal() {
         return response.end();
       }
       if (url.pathname === '/' && request.method === 'GET') return await page(request, response, url);
+      if (url.pathname.startsWith('/vendor/') && request.method === 'GET') {
+        const vendorRoot = fileURLToPath(new URL('./vendor/', import.meta.url));
+        const name = decodeURIComponent(url.pathname.slice('/vendor/'.length));
+        const file = resolve(vendorRoot, name);
+        if (!file.startsWith(vendorRoot) || !/\.(?:js|css)$/i.test(file)) return send(response, 404, { error: 'Not found.' });
+        const body = await readFile(file).catch(() => null);
+        if (!body) return send(response, 404, { error: 'Not found.' });
+        response.writeHead(200, {
+          'content-type': file.toLowerCase().endsWith('.css') ? 'text/css; charset=utf-8' : 'text/javascript; charset=utf-8',
+          'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff',
+        });
+        return response.end(body);
+      }
+      if ((url.pathname === '/favicon.ico' || url.pathname === '/assets/claude-code.png') && request.method === 'GET') {
+        const icon = url.pathname === '/favicon.ico';
+        const body = await readFile(new URL(icon ? './assets/claude-code.ico' : './assets/claude-code.png', import.meta.url)).catch(() => null);
+        if (!body) return send(response, 404, { error: 'Not found.' });
+        response.writeHead(200, {
+          'content-type': icon ? 'image/x-icon' : 'image/png',
+          'cache-control': 'public, max-age=86400', 'x-content-type-options': 'nosniff',
+        });
+        return response.end(body);
+      }
       if (!url.pathname.startsWith('/api/')) return send(response, 404, { error: 'Not found.' });
       if (!authorized(/^Bearer (\S+)$/.exec(request.headers.authorization || '')?.[1])) return send(response, 401, { app: appName, error: '本机 CC 服务的访问令牌无效。' });
       if (url.pathname === '/api/health' && request.method === 'GET') return send(response, 200, { app: appName, revision, running: active() });
       if (url.pathname === '/api/shutdown' && request.method === 'POST') {
-        if (active()) return send(response, 409, { error: 'Claude Code 仍在回复，稍后再重启本机服务。' });
+        if (active()) return send(response, 409, { error: '仍有回复在进行，稍后再重启本机服务。' });
         send(response, 200, {});
         server.close();
         setTimeout(() => process.exit(0), 100);
@@ -1835,7 +2039,7 @@ async function serveLocal() {
   server.listen(localPort, '127.0.0.1', () => void serviceLog('codex-cc listening on ' + localBase));
 }
 
-const killAll = () => { for (const proc of procs.values()) proc.child.kill(); };
+const killAll = () => { for (const adapter of Object.values(agents)) adapter.disposeAll(); terminals.closeAll(); closeRemoteChannels(); };
 process.on('exit', killAll);
 
 if (process.argv.includes('--serve')) {
@@ -1844,6 +2048,10 @@ if (process.argv.includes('--serve')) {
 } else if (process.argv.includes('--open')) {
   await ensureLocalServer();
   openWithSystem(localBase + '/');
+} else if (process.argv.includes('--desktop')) {
+  // Used by the packaged launcher: make sure the service is up, then open the chromeless window.
+  await ensureLocalServer();
+  await openDesktopWindow(localBase + '/');
 } else {
   for await (const line of createInterface({ input: process.stdin })) {
     let request;

@@ -5,6 +5,32 @@
 <meta name="cc-interface-revision" content="__CC_INTERFACE_REVISION__">
 <meta name="cc-local-api" content="__CC_LOCAL_API__">
 <title>codex-cc</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/vendor/codemirror/codemirror.min.css">
+<link rel="stylesheet" href="/vendor/xterm/xterm.css">
+<script src="/vendor/xterm/xterm.js"></script>
+<script src="/vendor/xterm/addon-fit.js"></script>
+<script src="/vendor/codemirror/codemirror.min.js"></script>
+<script src="/vendor/codemirror/mode/clike/clike.min.js"></script>
+<script src="/vendor/codemirror/mode/javascript/javascript.min.js"></script>
+<script src="/vendor/codemirror/mode/xml/xml.min.js"></script>
+<script src="/vendor/codemirror/mode/css/css.min.js"></script>
+<script src="/vendor/codemirror/mode/htmlmixed/htmlmixed.min.js"></script>
+<script src="/vendor/codemirror/mode/markdown/markdown.min.js"></script>
+<script src="/vendor/codemirror/mode/python/python.min.js"></script>
+<script src="/vendor/codemirror/mode/shell/shell.min.js"></script>
+<script src="/vendor/codemirror/mode/yaml/yaml.min.js"></script>
+<script src="/vendor/codemirror/mode/powershell/powershell.min.js"></script>
+<script src="/vendor/codemirror/mode/sql/sql.min.js"></script>
+<script src="/vendor/codemirror/mode/go/go.min.js"></script>
+<script src="/vendor/codemirror/mode/rust/rust.min.js"></script>
+<script src="/vendor/codemirror/mode/diff/diff.min.js"></script>
+<script src="/vendor/codemirror/mode/dockerfile/dockerfile.min.js"></script>
+<script src="/vendor/codemirror/mode/properties/properties.min.js"></script>
+<script src="/vendor/codemirror/mode/toml/toml.min.js"></script>
+<script src="/vendor/codemirror/addon/edit/matchbrackets.min.js"></script>
+<script src="/vendor/codemirror/addon/edit/closebrackets.min.js"></script>
+<script src="/vendor/codemirror/addon/selection/active-line.min.js"></script>
 <style>
   :root { color-scheme: light dark; font: 14px/1.55 system-ui, sans-serif; --base:#fbfaf8; --panel:#f3f1ed; --ink:#24211e; --muted:#6c655e; --line:#e3ddd5; --accent:#a84f36; --soft:#f4e5de; --hover:#ebe7e1; }
   @media(prefers-color-scheme:dark) { :root { --base:#22201e; --panel:#292623; --ink:#f2ede7; --muted:#b8ada3; --line:#453f3a; --accent:#db927a; --soft:#412f29; --hover:#34302c; } }
@@ -18,9 +44,12 @@
     :root { scrollbar-color:auto; }
   }
   [hidden] { display:none !important; }
-  /* Pin the app to the viewport so no browser height calculation can leave a gap below it. */
-  body { --directory-default:minmax(190px,264px); margin:0; position:fixed; inset:0; display:grid; grid-template-columns:var(--directory-width,var(--directory-default)) minmax(0,1fr); color:var(--ink); background:var(--base); }
-  body[data-directory-collapsed] { grid-template-columns:42px minmax(0,1fr); }
+  body { --directory-default:minmax(190px,264px); --files-default:minmax(220px,300px); margin:0; color:var(--ink); background:var(--base); }
+  /* The layout lives in its own pinned container: browser extensions inject nodes into body, and as grid items they would add rows and leave a gap below the app. */
+  #app { position:fixed; inset:0; z-index:0; background:var(--base); display:grid; grid-template-columns:var(--directory-width,var(--directory-default)) minmax(0,1fr) var(--files-column,var(--files-default)); grid-template-rows:minmax(0,1fr); }
+  body[data-directory-collapsed] #app { grid-template-columns:42px minmax(0,1fr) var(--files-column,var(--files-default)); }
+  body[data-files-collapsed] #app { grid-template-columns:var(--directory-width,var(--directory-default)) minmax(0,1fr) 0; }
+  body[data-directory-collapsed][data-files-collapsed] #app { grid-template-columns:42px minmax(0,1fr) 0; }
   button, input, select, textarea { font:inherit; color:inherit; border-radius:8px; }
   button { cursor:pointer; border:0; background:transparent; padding:4px 8px; }
   button:disabled { opacity:.5; cursor:default; }
@@ -100,7 +129,11 @@
   @media (prefers-reduced-motion:reduce) { .turn-spinner { animation:none; } }
   .none { padding:4px 10px 6px 12px; font-size:12px; color:var(--muted); }
 
-  main { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; container-type:inline-size; min-width:0; min-height:0; }
+  main { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; container-type:inline-size; min-width:0; min-height:0; }
+  #messages, #file-view { grid-row:2; grid-column:1; }
+  /* The terminal shares the composer's slot: one or the other, never both. */
+  #terminal-panel, main > form { grid-row:3; grid-column:1; }
+  body[data-terminal-visible] main > form { display:none; }
   #messages { overflow:auto; padding:22px max(20px, calc((100% - 770px)/2)) 8px; }
   #empty { padding:clamp(28px, 14vh, 120px) 0 0; }
   #empty h2 { font-size:clamp(22px,4vw,34px); line-height:1.15; letter-spacing:-.03em; margin:0 0 6px; }
@@ -282,6 +315,14 @@
   form { margin:0 auto; padding:6px 20px 18px; width:min(100%,810px); }
   #status { min-height:1.3em; font-size:12px; color:var(--muted); }
   #status[data-error=true] { color:var(--accent); }
+  /* Operational messages are transients, not a permanent banner above the composer. */
+  #toasts { position:fixed; z-index:60; right:16px; bottom:16px; display:flex; flex-direction:column; gap:8px; width:min(360px,calc(100vw - 32px)); pointer-events:none; }
+  .toast { pointer-events:auto; display:flex; align-items:flex-start; gap:8px; padding:8px 8px 8px 11px; border:1px solid var(--line); border-radius:9px; background:var(--base); color:var(--ink); box-shadow:0 8px 24px rgba(0,0,0,.18); font-size:12.5px; line-height:1.45; }
+  .toast[data-error=true] { border-color:var(--accent); }
+  .toast .toast-text { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .toast .toast-close { display:grid; place-items:center; flex:none; width:20px; height:20px; padding:0; border-radius:4px; color:var(--muted); }
+  .toast .toast-close:hover { color:var(--ink); background:var(--hover); }
+  .toast.leaving { opacity:0; transform:translateY(4px); transition:opacity .12s, transform .12s; }
   .composer { position:relative; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:8px; }
   .composer:focus-within, .composer[data-drop=true] { border-color:var(--accent); }
   .composer[data-drop=true] { background:var(--soft); }
@@ -312,9 +353,9 @@
   .pick span { overflow:hidden; text-overflow:ellipsis; }
   .pick .ico { width:12px; height:12px; }
   .pick:hover:enabled, .pick[aria-expanded=true] { color:var(--ink); background:var(--hover); }
-  :is(#attach, #clipboard-open, #prompt-focus-reset) { color:var(--muted); padding:4px 6px; display:inline-flex; flex:none; }
-  :is(#attach, #clipboard-open, #prompt-focus-reset):hover:enabled { color:var(--ink); background:var(--hover); }
-  :is(#attach, #clipboard-open, #prompt-focus-reset) .ico { width:18px; height:18px; }
+  :is(#attach, #clipboard-open) { color:var(--muted); padding:4px 6px; display:inline-flex; flex:none; }
+  :is(#attach, #clipboard-open):hover:enabled { color:var(--ink); background:var(--hover); }
+  :is(#attach, #clipboard-open) .ico { width:18px; height:18px; }
   #menu { position:fixed; z-index:30; min-width:190px; max-width:min(320px,92vw); max-height:70vh; overflow:auto; padding:4px; background:var(--base); border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.18); }
   #menu button { display:flex; align-items:center; gap:10px; width:100%; text-align:left; padding:6px 10px; border-radius:8px; }
   #menu button:hover:enabled, #menu button:focus-visible { background:var(--hover); outline:0; }
@@ -333,6 +374,10 @@
   #queue-preview { position:fixed; z-index:20; padding:8px 10px; color:var(--ink); background:var(--base); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.18); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; pointer-events:none; }
   body:not(:has(#queue-list li[aria-describedby=queue-preview]:hover)) #queue-preview[data-trigger=pointer] { visibility:hidden; }
   #send { display:grid; place-items:center; flex:none; width:34px; height:34px; padding:0; border:1px solid transparent; border-radius:11px; background:var(--ink); color:var(--base); }
+  #composer-close { display:grid; place-items:center; flex:none; width:28px; height:28px; padding:0; margin-inline-start:1px; color:var(--muted); border-radius:8px; }
+  #composer-close:hover { color:var(--ink); background:var(--hover); }
+  #composer-close .ico { width:13px; height:13px; }
+  form[data-in-panel] #composer-close { display:none; }
   #send .ico { width:18px; height:18px; stroke-width:2; }
   #send:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   #send:hover:enabled { opacity:.82; }
@@ -409,8 +454,274 @@
   #clipboard-dialog[data-selecting] .clipboard-actions { display:none; }
   .clipboard-check { margin:0; accent-color:var(--accent); }
   #clipboard-delete-selected:enabled { color:var(--accent); }
+  /* Chat / File are sibling views; the composer below them is shared. */
+  #view-tabs { display:flex; align-items:center; gap:1px; padding:0 8px; height:34px; border-bottom:1px solid var(--line); background:var(--panel); }
+  #view-tabs .view-tab { flex:none; align-self:stretch; padding:0 12px; color:var(--muted); border:0; border-bottom:2px solid transparent; border-radius:0; font-size:12.5px; letter-spacing:.2px; }
+  #view-tabs .view-tab:hover { color:var(--ink); background:var(--hover); }
+  #view-tabs .view-tab[aria-selected=true] { color:var(--ink); background:var(--base); border-bottom-color:var(--accent); }
+  #view-tabs .spacer { flex:1; min-width:0; }
+  #files-toggle, #terminal-toggle, #composer-toggle { display:grid; place-items:center; flex:none; width:26px; height:26px; padding:0; color:var(--muted); border-radius:5px; }
+  #files-toggle:hover, #files-toggle[aria-expanded=true], #terminal-toggle:hover, #terminal-toggle[aria-expanded=true],
+  #composer-toggle:hover, #composer-toggle[aria-pressed=true] { color:var(--ink); background:var(--hover); }
+  #composer-toggle:disabled { opacity:.4; background:transparent; color:var(--muted); }
+  #composer-toggle[hidden] { display:none; }
+  :is(#files-toggle, #terminal-toggle, #composer-toggle) .ico { width:15px; height:15px; }
+  #file-view { display:grid; grid-template-rows:auto minmax(0,1fr) auto; min-width:0; min-height:0; background:var(--base); }
+  #file-tabs { display:flex; min-height:35px; overflow-x:auto; overflow-y:hidden; background:var(--panel); border-bottom:1px solid var(--line); scrollbar-width:thin; }
+  .file-tab { position:relative; display:inline-flex; align-items:center; gap:6px; flex:none; max-width:min(260px,55vw); padding:0 4px 0 11px; height:35px; border:0; border-inline-end:1px solid var(--line); border-top:2px solid transparent; background:transparent; color:var(--muted); font-size:12.5px; }
+  /* Drop marker while dragging a tab to a new position. */
+  .file-tab[data-drop=before]::before, .file-tab[data-drop=after]::after { content:""; position:absolute; inset-block:0; width:2px; background:var(--accent); z-index:1; }
+  .file-tab[data-drop=before]::before { inset-inline-start:-1px; }
+  .file-tab[data-drop=after]::after { inset-inline-end:-1px; }
+  .file-tab:hover { color:var(--ink); background:var(--hover); }
+  .file-tab[aria-selected=true] { background:var(--base); color:var(--ink); border-top-color:var(--accent); }
+  .file-tab .ico { flex:none; width:13px; height:13px; opacity:.9; }
+  .file-tab .ft-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .file-tab .ft-root { flex:none; font-size:9.5px; color:var(--muted); border:1px solid var(--line); border-radius:3px; padding:0 3px; line-height:13px; }
+  .file-tab .ft-dirty { flex:none; width:7px; height:7px; border-radius:50%; background:var(--accent); }
+  .file-tab .ft-close { flex:none; display:grid; place-items:center; width:20px; height:20px; padding:0; color:var(--muted); border-radius:4px; }
+  .file-tab .ft-close:hover { color:var(--ink); background:var(--hover); }
+  .file-tab .ft-close .ico { width:11px; height:11px; opacity:.8; }
+  .file-tab:not([aria-selected=true]) .ft-close { visibility:hidden; }
+  .file-tab:hover .ft-close, .file-tab:focus-visible .ft-close { visibility:visible; }
+  #file-preview { min-height:0; overflow:auto; padding:0 0 24px; scrollbar-width:thin; }
+  #file-preview[data-editor=true] { display:flex; flex-direction:column; overflow:hidden; padding-bottom:0; }
+  .file-empty { padding:clamp(28px,12vh,90px) 24px; color:var(--muted); text-align:center; overflow-wrap:anywhere; }
+  .file-meta { position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:6px; min-height:31px; padding:3px 8px 3px 12px; background:var(--base); border-bottom:1px solid var(--line); }
+  #file-preview[data-editor=true] .file-meta { position:static; flex:none; }
+  .file-meta .path { flex:1; min-width:0; display:flex; align-items:center; gap:5px; overflow:hidden; white-space:nowrap; color:var(--muted); font-size:12px; }
+  .file-meta .path .dir { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .file-meta .path .sep { flex:none; opacity:.55; }
+  .file-meta .path .name { flex:none; color:var(--ink); font-weight:600; }
+  .file-meta .file-size { flex:none; color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+  .file-meta button { flex:none; display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border:1px solid transparent; border-radius:5px; font-size:12px; color:var(--muted); }
+  .file-meta button:hover:enabled { color:var(--ink); background:var(--hover); }
+  .file-meta button[data-primary=true] { border-color:var(--accent); color:var(--accent); background:color-mix(in srgb, var(--accent) 8%, transparent); }
+  .file-meta button:disabled { opacity:.45; }
+  .file-meta .file-more { width:26px; padding:3px; justify-content:center; }
+  .file-meta .file-more .ico { width:15px; height:15px; }
+  .file-meta .dirty { color:var(--accent); font-size:11.5px; }
+  #file-statusbar { display:flex; align-items:center; gap:8px; min-height:22px; padding:0 10px; border-top:1px solid var(--line); background:var(--panel); color:var(--muted); font:11px ui-monospace,Consolas,monospace; }
+  #file-statusbar .fs-group { display:flex; align-items:center; gap:12px; min-width:0; }
+  #file-statusbar .fs-right { margin-inline-start:auto; gap:14px; }
+  #file-statusbar .fs-item { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #file-statusbar .fs-item.dirty { color:var(--accent); }
+  .file-note { margin:10px 14px; color:var(--muted); overflow-wrap:anywhere; }
+  .file-note[data-error=true] { color:var(--accent); }
+  .file-conflict { display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin:8px 14px; padding:7px 10px; border:1px solid var(--accent); border-radius:6px; color:var(--ink); font-size:12px; background:var(--soft); }
+  .file-conflict button { padding:2px 8px; border:1px solid var(--line); background:var(--base); border-radius:4px; font-size:12px; }
+  .file-code { margin:0; padding:10px 0 0; border:0; border-radius:0; background:transparent; font:13px/1.65 ui-monospace,Consolas,monospace; }
+  .file-code .line { display:block; padding-inline:calc(3.6em + 12px) 16px; white-space:pre; }
+  .file-code .line::before { content:attr(data-line); display:inline-block; width:3.4em; margin-inline-start:-3.8em; padding-inline-end:.4em; text-align:right; color:var(--muted); opacity:.6; user-select:none; }
+  .file-code .line:hover { background:var(--hover); }
+  .file-code[data-wrap=true] .line { white-space:pre-wrap; overflow-wrap:anywhere; }
+  #file-preview[data-media=true] { display:flex; flex-direction:column; overflow:hidden; padding-bottom:0; }
+  .file-media { flex:1; min-height:0; display:flex; align-items:center; justify-content:center; padding:18px; overflow:auto; }
+  .file-media img { max-width:100%; max-height:100%; object-fit:contain; border-radius:6px; box-shadow:0 1px 8px rgb(0 0 0 / .14); }
+  .file-media video { max-width:100%; max-height:100%; border-radius:6px; background:#000; }
+  .file-media audio { width:min(560px,100%); }
+  /* CodeMirror editor */
+  .file-editor { flex:1; min-height:0; position:relative; display:flex; flex-direction:column; }
+  .file-editor .CodeMirror { position:absolute; inset:0; height:auto; background:var(--base); color:var(--ink); font:13px/1.65 ui-monospace,Consolas,monospace; }
+  .file-editor .CodeMirror-lines { padding:8px 0; }
+  .file-editor .CodeMirror-gutters { background:var(--base); border-inline-end:1px solid var(--line); }
+  .file-editor .CodeMirror-linenumber { color:var(--muted); opacity:.6; padding-inline-end:8px; }
+  .file-editor .CodeMirror-activeline-background { background:var(--hover); }
+  .file-editor .CodeMirror-cursor { border-inline-start-color:var(--ink); }
+  .file-editor .CodeMirror-selected { background:light-dark(#dcd5ca,#3d3833) !important; }
+  .file-editor .CodeMirror-matchingbracket { color:var(--accent) !important; border-bottom:1px solid var(--accent); }
+  .file-editor .cm-comment { color:#6a9955; font-style:normal; }
+  .file-editor .cm-keyword { color:#0000c8; }
+  .file-editor .cm-atom { color:#0000c8; }
+  .file-editor .cm-number { color:#087a67; }
+  .file-editor .cm-def { color:#7a5b0b; }
+  .file-editor .cm-variable { color:#001f6b; }
+  .file-editor .cm-variable-2 { color:#15507a; }
+  .file-editor .cm-property { color:#001f6b; }
+  .file-editor .cm-string, .file-editor .cm-string-2 { color:#a31515; }
+  .file-editor .cm-meta { color:#906000; }
+  .file-editor .cm-builtin { color:#267f99; }
+  .file-editor .cm-tag { color:#800000; }
+  .file-editor .cm-attribute { color:#e50000; }
+  .file-editor .cm-type { color:#267f99; }
+  .file-editor .cm-header { color:#001f6b; font-weight:600; }
+  .file-editor .cm-link, .file-editor .cm-url { color:#0b5cad; }
+  @media (prefers-color-scheme:dark) {
+    .file-editor .cm-comment { color:#6a9955; }
+    .file-editor .cm-keyword { color:#569cd6; }
+    .file-editor .cm-atom { color:#569cd6; }
+    .file-editor .cm-number { color:#b5cea8; }
+    .file-editor .cm-def { color:#dcdcaa; }
+    .file-editor .cm-variable { color:#9cdcfe; }
+    .file-editor .cm-variable-2 { color:#9cdcfe; }
+    .file-editor .cm-property { color:#9cdcfe; }
+    .file-editor .cm-string, .file-editor .cm-string-2 { color:#ce9178; }
+    .file-editor .cm-meta { color:#c586c0; }
+    .file-editor .cm-builtin { color:#4ec9b0; }
+    .file-editor .cm-tag { color:#569cd6; }
+    .file-editor .cm-attribute { color:#9cdcfe; }
+    .file-editor .cm-type { color:#4ec9b0; }
+    .file-editor .cm-header { color:#9cdcfe; }
+    .file-editor .cm-link, .file-editor .cm-url { color:#4fc1ff; }
+  }
+  .file-editor textarea { position:absolute; inset:0; width:auto; height:auto; min-height:0; resize:none; padding:8px 12px; border:0; background:var(--base); color:var(--ink); font:13px/1.65 ui-monospace,Consolas,monospace; outline:none; }
+  .file-editor textarea:focus { outline:2px solid var(--accent); outline-offset:-2px; }
+  .diffview pre span { display:block; }
+  .diffview pre .add { color:light-dark(#286344,#93cda9); }
+  .diffview pre .del { color:light-dark(#9c4237,#f0a296); }
+  .diffview h3 { margin:8px 0 4px; font-size:13px; }
+
+  /* Right panel: project file tree and Git status. */
+  #files-panel { position:relative; display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--panel); border-inline-start:1px solid var(--line); }
+  #files-splitter { position:absolute; inset-block:0; inset-inline-start:-4px; z-index:2; width:7px; cursor:col-resize; touch-action:none; }
+  #files-splitter::after { content:""; position:absolute; inset-block:0; inset-inline-start:3px; width:2px; background:var(--accent); opacity:0; }
+  #files-splitter:hover::after, #files-splitter:focus-visible::after, body[data-files-resizing] #files-splitter::after { opacity:.65; }
+  body[data-files-resizing] { cursor:col-resize; user-select:none; }
+  .files-head { display:flex; align-items:center; gap:2px; padding:5px 5px 5px 7px; border-bottom:1px solid var(--line); }
+  #files-tabs { display:flex; flex:1; min-width:0; gap:1px; }
+  #files-tabs button { padding:3px 8px; color:var(--muted); font-size:12px; white-space:nowrap; border-radius:4px; }
+  #files-tabs button:hover { color:var(--ink); background:var(--hover); }
+  #files-tabs button[aria-selected=true] { color:var(--ink); background:var(--base); box-shadow:inset 0 0 0 1px var(--line); }
+  #files-new-file, #files-new-folder, #files-refresh, #files-close { display:grid; place-items:center; flex:none; width:24px; height:24px; padding:0; color:var(--muted); border-radius:4px; }
+  #files-new-file[hidden], #files-new-folder[hidden], #files-refresh[hidden] { display:none; }
+  #files-new-file:hover, #files-new-folder:hover, #files-refresh:hover, #files-close:hover { color:var(--ink); background:var(--hover); }
+  :is(#files-new-file, #files-new-folder, #files-refresh, #files-close) .ico { width:14px; height:14px; }
+  #files-tree, #git-panel { flex:1; min-height:0; overflow:auto; padding:4px 5px 12px; scrollbar-width:thin; }
+  /* The composer docks here when the terminal takes its bottom slot (or when
+     the Chat tab is selected). It is the same form element, moved in place. */
+  #chat-panel { flex:1; min-height:0; overflow:auto; padding:7px 7px 10px; container-type:inline-size; }
+  #chat-panel form { display:block; width:100%; max-width:none; margin:0; padding:0; }
+  #chat-panel .composer { padding:6px; border-radius:10px; }
+  #chat-panel #prompt { min-height:72px; }
+  #chat-panel #status { margin:0 2px 4px; }
+  #chat-panel .bar { flex-wrap:wrap; row-gap:2px; }
+  #chat-panel .bar .spacer { display:none; }
+  #chat-panel #send { margin-inline-start:auto; }
+  #chat-panel #message-queue { margin:0 0 6px; }
+  #chat-panel #message-selection { flex-wrap:wrap; margin-bottom:6px; }
+  .ftree-group { display:flex; flex-direction:column; }
+  .ftree-group + .ftree-group { margin-top:6px; padding-top:5px; border-top:1px solid var(--line); }
+  .ftree-root .ftree-name { font-weight:600; }
+  .rootbadge { flex:none; padding:0 4px; border:1px solid var(--line); border-radius:3px; color:var(--muted); font-size:9.5px; line-height:13px; }
+  .ftree-edit { display:flex; align-items:center; gap:4px; min-height:22px; padding:1px 5px; }
+  .ftree-edit .ico { flex:none; width:14px; height:14px; color:var(--muted); }
+  .ftree-edit input { flex:1; min-width:0; height:20px; padding:0 4px; border:1px solid var(--accent); border-radius:3px; background:var(--base); color:var(--ink); font:12.5px/1.2 inherit; outline:none; }
+  .ftree-row { display:flex; align-items:center; gap:4px; width:100%; min-height:22px; padding:1px 5px; border-radius:4px; text-align:start; color:var(--ink); }
+  .ftree-row:hover { background:var(--hover); }
+  .ftree-row[aria-current=true] { background:var(--soft); }
+  .ftree-row .ico { flex:none; width:14px; height:14px; color:var(--muted); }
+  .ftree-row .chev { transition:transform .12s; }
+  .ftree-row[aria-expanded=true] .chev { transform:rotate(90deg); }
+  .ftree-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; }
+  .ftree-row[data-dir=true] .ftree-name { font-weight:500; }
+  .ftree-row .gstat { flex:none; min-width:12px; text-align:center; font:11px/1 ui-monospace,Consolas,monospace; }
+  .ftree-note { padding:3px 8px; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+  .ftree-note[data-error=true] { color:var(--accent); }
+  .gs-M { color:light-dark(#2f6fbf,#7fb3f0); }
+  .gs-A { color:light-dark(#2e7d4f,#89cfa4); }
+  .gs-D { color:light-dark(#b23a2f,#f0a296); }
+  .gs-U, .gs-\? { color:light-dark(#a8482f,#e8a08c); }
+  .gs-R, .gs-C { color:light-dark(#7a4fbf,#c4a9f0); }
+  .gs-dir { color:var(--muted); }
+  .file-banner { flex:none; }
+  .git-root + .git-root { margin-top:10px; padding-top:8px; border-top:1px solid var(--line); }
+  .git-root-head { display:flex; gap:6px; align-items:center; width:100%; margin:2px 0 6px; padding:2px 4px; border-radius:4px; overflow:hidden; font-size:11.5px; color:var(--muted); text-align:start; }
+  .git-root-head:hover, .git-group-head:hover { background:var(--hover); }
+  .git-root-head .name { flex:none; font-weight:600; color:var(--ink); font-size:12px; }
+  .git-root-head .rootpath { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .git-group { margin:6px 0 2px; }
+  .git-group-head { display:flex; align-items:center; gap:6px; width:100%; padding:2px 5px; border-radius:4px; color:var(--muted); font-size:11.5px; font-weight:600; letter-spacing:.2px; text-align:start; }
+  .git-group-head .count { font-weight:400; opacity:.8; }
+  .git-root-head .chev, .git-group-head .chev { flex:none; width:12px; height:12px; color:var(--muted); transition:transform .12s; }
+  .git-root-head[aria-expanded=true] .chev, .git-group-head[aria-expanded=true] .chev { transform:rotate(90deg); }
+  #git-panel-sections button.git-file { display:flex; align-items:center; gap:6px; width:100%; min-height:22px; padding:1px 5px 1px 15px; border-radius:4px; text-align:start; }
+  #git-panel-sections button.git-file:hover, #git-panel-sections button.git-file[aria-current=true] { background:var(--hover); }
+  #git-panel-sections .git-letter { flex:none; width:13px; text-align:center; font:11px/1 ui-monospace,Consolas,monospace; }
+  #git-panel-sections .git-path { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; }
+  #git-panel-sections .git-dir { color:var(--muted); }
+  /* Terminal: a VS Code-like xterm panel sharing the composer slot. */
+  #terminal-panel { position:relative; display:flex; flex-direction:column; min-height:0; height:var(--terminal-height, 280px); border-top:1px solid var(--line); background:var(--base); }
+  #terminal-resizer { position:absolute; inset-inline:0; top:-4px; z-index:3; height:7px; cursor:row-resize; touch-action:none; }
+  #terminal-resizer::after { content:""; position:absolute; inset-inline:0; top:3px; height:2px; background:var(--accent); opacity:0; }
+  #terminal-resizer:hover::after, #terminal-resizer:focus-visible::after, body[data-terminal-resizing] #terminal-resizer::after { opacity:.6; }
+  body[data-terminal-resizing] { cursor:row-resize; user-select:none; }
+  .terminal-bar { display:flex; align-items:stretch; gap:2px; flex:none; min-height:33px; padding:0 4px; background:var(--panel); border-bottom:1px solid var(--line); }
+  .terminal-tabstrip { display:flex; align-items:stretch; gap:2px; flex:0 1 auto; min-width:0; }
+  #terminal-tabs { display:flex; flex:0 1 auto; min-width:0; align-items:stretch; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; scrollbar-color:light-dark(#a89a8e,#776a60) transparent; }
+  #terminal-tabs::-webkit-scrollbar { height:8px; }
+  #terminal-tabs::-webkit-scrollbar-track, #terminal-tabs::-webkit-scrollbar-thumb { border-block:2px solid transparent; border-radius:999px; background-clip:padding-box; }
+  #terminal-tabs::-webkit-scrollbar-track { background-color:transparent; }
+  #terminal-tabs::-webkit-scrollbar-thumb { background-color:light-dark(#a89a8e,#776a60); }
+  #terminal-tabs::-webkit-scrollbar-thumb:hover { background-color:light-dark(#91847a,#918175); }
+  #terminal-tabs::-webkit-scrollbar-button { display:none; }
+  @supports selector(#terminal-tabs::-webkit-scrollbar) {
+    #terminal-tabs { scrollbar-width:auto; scrollbar-color:auto; }
+  }
+  .terminal-spacer { flex:1; min-width:4px; }
+  .term-tab { display:inline-flex; align-items:center; gap:4px; flex:none; max-width:210px; padding:0 1px 0 10px; border:0; border-radius:0; background:transparent; color:var(--muted); font-size:12px; }
+  .term-tab:hover { color:var(--ink); background:var(--hover); }
+  /* VS Code-style selection: the active tab is filled like a layer instead of an underline. */
+  .term-tab[aria-selected=true] { color:var(--ink); background:light-dark(rgb(0 0 0 / .07), rgb(255 255 255 / .09)); }
+  .term-tab[data-closed=true] { opacity:.55; }
+  .term-tab .tt-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .term-tab .tt-root { flex:none; padding:0 3px; border:1px solid var(--line); border-radius:3px; color:var(--muted); font-size:9.5px; line-height:13px; }
+  .term-tab .tt-close { display:grid; place-items:center; flex:none; width:20px; height:20px; padding:0; border-radius:4px; color:var(--muted); }
+  .term-tab .tt-close:hover { color:var(--ink); background:var(--hover); }
+  .term-tab .tt-close .ico { width:11px; height:11px; }
+  .term-tab .tt-spinner { flex:none; width:10px; height:10px; border:1.5px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:turn-spin .8s linear infinite; }
+  .terminal-bar .term-action { display:grid; place-items:center; flex:none; align-self:center; width:26px; height:25px; padding:0; color:var(--muted); border-radius:5px; }
+  .terminal-bar .term-action:hover:enabled { color:var(--ink); background:var(--hover); }
+  .terminal-bar .term-action:disabled { opacity:.4; }
+  .terminal-bar .term-action .ico { width:14px; height:14px; }
+  .terminal-new { display:flex; align-items:center; align-self:center; flex:none; height:25px; border-radius:5px; }
+  .terminal-new button { display:grid; place-items:center; height:25px; padding:0; color:var(--muted); background:transparent; }
+  .terminal-new button:hover { color:var(--ink); background:var(--hover); }
+  .terminal-new #term-add { width:26px; border-radius:5px 0 0 5px; }
+  .terminal-new #term-add-menu { width:17px; border-radius:0 5px 5px 0; }
+  .terminal-new .ico { width:14px; height:14px; }
+  .terminal-new #term-add-menu .ico { width:10px; height:10px; opacity:.85; }
+  #terminal-screen { position:relative; flex:1; min-height:0; background:var(--base); }
+  .term-screen { position:absolute; inset:0; display:none; padding:5px 6px 3px; }
+  .term-screen[data-drop=true]::after { content:""; position:absolute; inset:2px; border:2px dashed var(--accent); border-radius:5px; pointer-events:none; }
+  .term-screen[data-active=true] { display:block; }
+  .term-screen .xterm { height:100%; }
+  .term-screen .xterm-viewport { scrollbar-width:thin; }
+  .term-screen .xterm-viewport::-webkit-scrollbar { width:10px; }
+  .terminal-status { display:flex; align-items:center; gap:12px; flex:none; min-height:22px; padding:0 8px; border-top:1px solid var(--line); background:var(--panel); color:var(--muted); font:11px ui-monospace,Consolas,monospace; }
+  .terminal-status #term-cwd { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .terminal-status .term-meta { flex:none; font-variant-numeric:tabular-nums; }
+  /* Maximized terminal takes the message/file area; the tab bar and composer slot stay put. */
+  body[data-terminal-maximized] main { grid-template-rows:auto 0 minmax(0,1fr); }
+  body[data-terminal-maximized] #messages,
+  body[data-terminal-maximized] #file-view,
+  body[data-terminal-maximized] #jump-latest { display:none; }
+  body[data-terminal-maximized] #terminal-panel { height:auto; }
+  body[data-terminal-maximized] #terminal-resizer { display:none; }
+  /* Remote binding dialog */
+  .remote-dialog { width:min(520px,92vw); }
+  .remote-dialog header { display:flex; align-items:center; }
+  .remote-dialog header strong { flex:1; }
+  .remote-row { display:flex; align-items:center; gap:12px; margin:6px 0 4px; font-size:13px; }
+  .remote-row span { color:var(--muted); }
+  .remote-row label { display:inline-flex; align-items:center; gap:4px; }
+  .remote-field { display:flex; align-items:center; gap:8px; margin:6px 0; font-size:13px; }
+  .remote-field span { flex:none; width:64px; color:var(--muted); }
+  .remote-field input { flex:1; min-width:0; padding:4px 7px; border:1px solid var(--line); border-radius:4px; background:var(--base); }
+  .remote-pair { display:flex; gap:10px; }
+  .remote-pair .remote-field { flex:1; }
+  .remote-dialog[data-kind=alias] [data-kind=manual], .remote-dialog[data-kind=manual] [data-kind=alias] { display:none; }
+  #remote-status { min-height:18px; margin:6px 0; overflow-wrap:anywhere; }
+  #remote-status[data-error=true] { color:var(--accent); }
+  @media (max-width:900px) {
+    /* On narrow screens the panel overlays the chat instead of taking a column. */
+    #app { grid-template-columns:var(--directory-width,var(--directory-default)) minmax(0,1fr) 0; }
+    body[data-directory-collapsed] #app { grid-template-columns:42px minmax(0,1fr) 0; }
+    #files-panel { position:fixed; inset-block:0; inset-inline-end:0; z-index:25; width:min(340px,88vw); box-shadow:-8px 0 24px #0003; }
+    #files-splitter { display:none; }
+  }
   @media(max-width:600px) { body { --directory-default:140px; } #messages, form { padding-inline:10px; } article[data-role=user] { margin-left:6%; } .bar .spacer { display:none; } }
 </style>
+<div id="app">
 <aside id="directory" aria-label="会话目录">
   <div class="brand">
     <strong>codex-cc</strong>
@@ -427,8 +738,43 @@
   <div id="directory-splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="directory-content" aria-label="会话目录宽度" title="拖动调整宽度，双击恢复默认"></div>
 </aside>
 <main>
-  <section id="messages" aria-label="对话" aria-live="polite"></section>
+  <div id="view-tabs" role="tablist" aria-label="主视图">
+    <button id="chat-tab" class="view-tab" type="button" role="tab" aria-selected="true" aria-controls="messages">Chat</button>
+    <button id="file-tab" class="view-tab" type="button" role="tab" aria-selected="false" aria-controls="file-view">File</button>
+    <span class="spacer"></span>
+    <button id="composer-toggle" type="button" aria-label="隐藏底部输入框" title="隐藏底部输入框（需要时到右侧「对话」输入）" aria-controls="prompt" aria-pressed="false"></button>
+    <button id="terminal-toggle" type="button" aria-label="终端" title="终端（底部面板）" aria-controls="terminal-panel" aria-expanded="false"></button>
+    <button id="files-toggle" type="button" aria-label="文件与 Git 面板" title="文件与 Git 面板" aria-controls="files-panel" aria-expanded="true"></button>
+  </div>
+  <section id="messages" role="tabpanel" aria-labelledby="chat-tab" aria-label="对话" aria-live="polite"></section>
   <button id="jump-latest" type="button" hidden>↓ 最新回复</button>
+  <section id="file-view" role="tabpanel" aria-labelledby="file-tab" aria-label="文件预览" hidden>
+    <div id="file-tabs" role="tablist" aria-label="打开的文件"></div>
+    <div id="file-preview" tabindex="0" aria-label="文件内容"></div>
+    <div id="file-statusbar" aria-label="文件状态" hidden></div>
+  </section>
+  <section id="terminal-panel" aria-label="终端" hidden>
+    <div id="terminal-resizer" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="终端高度" title="拖动调整高度，双击恢复默认"></div>
+    <div class="terminal-bar">
+      <div class="terminal-tabstrip">
+        <div id="terminal-tabs" role="tablist" aria-label="终端标签"></div>
+        <div class="terminal-new" role="group" aria-label="新建终端">
+          <button id="term-add" type="button" aria-label="新建本地终端" title="新建本地终端"></button>
+          <button id="term-add-menu" type="button" aria-label="选择终端类型" title="选择终端类型（本地 / 远程）" aria-haspopup="menu" aria-expanded="false"></button>
+        </div>
+      </div>
+      <span class="terminal-spacer"></span>
+      <button id="term-menu" class="term-action" type="button" aria-label="终端操作" title="终端操作" aria-haspopup="menu" aria-expanded="false"></button>
+      <button id="term-maximize" class="term-action" type="button" aria-label="最大化终端面板" title="最大化终端面板" aria-pressed="false"></button>
+      <button id="term-close" class="term-action" type="button" aria-label="隐藏终端面板" title="隐藏终端面板（进程保留）"></button>
+    </div>
+    <div id="terminal-screen"></div>
+    <div class="terminal-status">
+      <span id="term-cwd"></span>
+      <span id="term-size" class="term-meta"></span>
+      <span id="term-state" class="term-meta"></span>
+    </div>
+  </section>
   <form>
     <div id="status" role="status">正在连接…</div>
     <div id="message-selection" role="group" aria-label="多选消息" hidden>
@@ -448,17 +794,66 @@
       <div class="bar">
         <button id="attach" type="button" title="添加文件" aria-label="添加文件"></button>
         <button id="clipboard-open" type="button" title="剪贴板历史" aria-label="剪贴板历史" aria-haspopup="dialog" aria-controls="clipboard-dialog" disabled></button>
-        <button id="prompt-focus-reset" type="button" title="恢复输入焦点" aria-label="恢复输入焦点"></button>
+        <button id="agent" class="pick" type="button" aria-label="Agent" title="回复这条消息的 agent，可随时切换" aria-haspopup="menu"></button>
         <button id="mode" class="pick" type="button" aria-label="权限模式" title="权限模式" aria-haspopup="menu"></button>
         <button id="model" class="pick" type="button" aria-label="模型" title="模型" aria-haspopup="menu"></button>
         <button id="effort" class="pick" type="button" aria-label="思考强度" title="思考强度" aria-haspopup="menu"></button>
         <small class="spacer" id="where"></small>
         <button id="send" type="submit" disabled title="发送消息" aria-label="发送消息"></button>
+        <button id="composer-close" type="button" title="隐藏输入框" aria-label="隐藏输入框"></button>
       </div>
     </div>
   </form>
+  <div id="toasts" aria-live="polite" aria-atomic="false"></div>
 </main>
+<aside id="files-panel" aria-label="项目文件与 Git">
+  <div class="files-head">
+    <div id="files-tabs" role="tablist" aria-label="文件面板视图">
+      <button id="files-tab-files" type="button" role="tab" aria-selected="true" aria-controls="files-tree">文件</button>
+      <button id="files-tab-git" type="button" role="tab" aria-selected="false" aria-controls="git-panel">Git</button>
+      <button id="files-tab-chat" type="button" role="tab" aria-selected="false" aria-controls="chat-panel">对话</button>
+    </div>
+    <button id="files-new-file" type="button" aria-label="新建文件" title="新建文件"></button>
+    <button id="files-new-folder" type="button" aria-label="新建文件夹" title="新建文件夹"></button>
+    <button id="files-refresh" type="button" aria-label="刷新" title="刷新"></button>
+    <button id="files-close" type="button" aria-label="关闭文件面板" title="关闭文件面板"></button>
+  </div>
+  <div id="files-tree" role="tree" aria-label="项目文件"></div>
+  <div id="git-panel" hidden>
+    <div id="git-panel-sections" aria-label="Git 状态"></div>
+  </div>
+  <div id="chat-panel" role="tabpanel" aria-labelledby="files-tab-chat" hidden>
+    <div id="chat-panel-slot"></div>
+  </div>
+  <div id="files-splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="files-panel" aria-label="文件面板宽度" title="拖动调整宽度，双击恢复默认"></div>
+</aside>
+</div>
 <div id="queue-preview" role="tooltip" hidden></div>
+<dialog id="remote-dialog" class="rewind-review remote-dialog" aria-labelledby="remote-title">
+  <header><strong id="remote-title">项目远程目录</strong><button id="remote-close" type="button" aria-label="关闭">✕</button></header>
+  <p class="muted" id="remote-intro">给这个项目绑定一个 SSH 远程目录。绑定后可以在右侧切到「远程」查看文件、Git，也可以在终端里选择远程执行命令。agent 仍在本机运行，通过 ssh 操作远程目录。</p>
+  <div class="remote-row">
+    <span>连接方式</span>
+    <label><input type="radio" name="remote-kind" value="alias" checked> SSH 别名</label>
+    <label><input type="radio" name="remote-kind" value="manual"> 手动填写</label>
+  </div>
+  <label class="remote-field" data-kind="alias"><span>别名</span><input id="remote-alias" placeholder="例如 dsw，来自 ~/.ssh/config" autocomplete="off" spellcheck="false"></label>
+  <div data-kind="manual">
+    <label class="remote-field"><span>主机</span><input id="remote-host" placeholder="IP 或主机名" autocomplete="off" spellcheck="false"></label>
+    <div class="remote-pair">
+      <label class="remote-field"><span>用户名</span><input id="remote-user" placeholder="可留空" autocomplete="off" spellcheck="false"></label>
+      <label class="remote-field"><span>端口</span><input id="remote-port" type="number" min="1" max="65535" placeholder="22"></label>
+    </div>
+    <label class="remote-field"><span>私钥</span><input id="remote-key" placeholder="本机绝对路径，可留空" autocomplete="off" spellcheck="false"></label>
+  </div>
+  <label class="remote-field"><span>远程目录</span><input id="remote-directory" placeholder="例如 /home/me/project" autocomplete="off" spellcheck="false"></label>
+  <div id="remote-status" class="muted" role="status"></div>
+  <div class="actions">
+    <button id="remote-remove" type="button">解除绑定</button>
+    <button id="remote-test" type="button">测试连接</button>
+    <button id="remote-save" type="button">保存并测试</button>
+  </div>
+</dialog>
 <dialog id="rewind-review" class="rewind-review" aria-labelledby="rewind-title">
   <strong id="rewind-title">回退文件改动</strong>
   <div id="rewind-target" class="muted" hidden></div>
@@ -579,6 +974,7 @@
   let live = [];
   let livePending = [];
   let liveStatus = '';
+  let liveAgent = 'claude';
   let liveTurn = null;
   let liveIsStopping = false;
   let stopRequest = null;
@@ -593,8 +989,62 @@
   let collapsedProjects;
   let directoryCollapsed = Boolean(reloaded?.directoryCollapsed);
   let directoryWidth = reloaded?.directoryWidth ?? null;
+  // Chat shows the current conversation; File shows files opened from the right panel.
+  // Both views sit above the same composer so files and selections can be dragged into it.
+  let view = reloaded?.view === 'file' ? 'file' : 'chat';
+  let chatScroll = 0;
+  let chatAtBottom = true;
+  let filesTab = (reloaded?.filesTab ?? reloaded?.filesPanelTab) === 'git'
+    ? 'git'
+    : (reloaded?.filesTab ?? reloaded?.filesPanelTab) === 'chat' ? 'chat' : 'files';
+  let filesWidth = reloaded?.filesWidth ?? null;
+  let filesCollapsed = reloaded?.filesCollapsed !== undefined ? Boolean(reloaded.filesCollapsed) : window.innerWidth < 900;
+  let fileRoot = reloaded?.fileRoot === 'remote' ? 'remote' : 'local';
+  let terminalVisible = Boolean(reloaded?.terminalVisible);
+  // While true the bottom slot stays free even when the Chat tab is not
+  // selected; the composer remains available by opening the Chat tab.
+  let composerHidden = Boolean(reloaded?.composerHidden);
+  let terminalMaximized = Boolean(reloaded?.terminalMaximized) && terminalVisible;
+  let termHeight = Number.isFinite(reloaded?.termHeight) ? reloaded.termHeight : null;
+  let terminalTabs = Array.isArray(reloaded?.terminalTabs) ? reloaded.terminalTabs.flatMap(item => {
+    if (!item || typeof item.id !== 'string' || typeof item.project !== 'string') return [];
+    return [{
+      id: item.id,
+      project: item.project,
+      root: item.root === 'remote' ? 'remote' : 'local',
+      title: typeof item.title === 'string' ? item.title : '终端',
+      restored: true,
+    }];
+  }) : [];
+  let activeTerminalId = typeof reloaded?.activeTerminalId === 'string' ? reloaded.activeTerminalId : '';
+  let openFiles = Array.isArray(reloaded?.openFiles) ? reloaded.openFiles.flatMap(file => {
+    if (!file || typeof file.project !== 'string' || typeof file.path !== 'string' || (file.kind !== 'file' && file.kind !== 'diff')) return [];
+    const root = file.root === 'remote' ? 'remote' : 'local';
+    return [{ ...file, root, key: file.kind + ':' + file.project + ':' + root + ':' + file.path }];
+  }) : [];
+  const activeByProject = new Map();
+  for (const entry of Array.isArray(reloaded?.activeFiles) ? reloaded.activeFiles : []) {
+    if (!Array.isArray(entry) || typeof entry[0] !== 'string' || typeof entry[1] !== 'string') continue;
+    const [project, key] = entry;
+    const file = openFiles.find(item => item.project === project && item.key === key) ||
+      openFiles.find(item => item.project === project && item.kind + ':' + item.project + ':' + item.path === key);
+    if (file) activeByProject.set(project, file.key);
+  }
+  const treeExpanded = new Map();
+  for (const item of Array.isArray(reloaded?.treeExpanded) ? reloaded.treeExpanded : []) {
+    if (!Array.isArray(item) || typeof item[0] !== 'string' || !Array.isArray(item[1])) continue;
+    const key = item[0].includes('\u0000') ? item[0] : item[0] + '\u0000local';
+    treeExpanded.set(key, new Set(item[1].filter(path => typeof path === 'string')));
+  }
+  const treeCache = new Map();
+  const fileContents = new Map();
+  const fileDiffs = new Map();
+  let treeProject = null;
+  // Inline create/rename row in the file tree: { project, root, mode, parent, from, value, focused, busy }.
+  let treeEdit = null;
+  let treeEditRendering = false;
   const updatingProjectLayout = new Set();
-  const defaultOptions = { mode: 'manual', model: '', effort: '' };
+  const defaultOptions = { agent: 'claude', mode: 'manual', model: '', effort: '' };
   const draftOptions = new Map(reloaded?.draftOptions);
   const promptDrafts = new Map(reloaded?.promptDrafts || []);
   let selectionSession = null;
@@ -619,11 +1069,11 @@
       let slow = false;
       const slowTimer = setTimeout(() => {
         slow = true;
-        if (!slowRequests++) tell(slowHostText);
+        if (!slowRequests++) setStatus(slowHostText);
       }, Math.min(slowAfter, limit));
       const settle = () => {
         clearTimeout(slowTimer);
-        if (slow && !--slowRequests && $('status').textContent === slowHostText) tell('');
+        if (slow && !--slowRequests && $('status').textContent === slowHostText) setStatus('');
       };
       const timer = setTimeout(() => {
         pending.delete(id);
@@ -650,7 +1100,6 @@
     if (typeof relative !== 'string' || !relative.startsWith('/?')) return;
     if (lastPromptEntryLink !== relative) {
       lastPromptEntryLink = relative;
-      promptLatinRecoveryEnabled = true;
     }
     const id = new URLSearchParams(relative.slice(2)).get('session');
     if (!id || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return;
@@ -748,14 +1197,44 @@
     }).catch(fail);
   }
 
+  function setStatus(text, error = false) {
+    const node = $('status');
+    node.textContent = text || '';
+    node.dataset.error = String(Boolean(error));
+  }
+
+  // Operational feedback is a transient toast. The composer's top-left region
+  // is reserved for connection state only, so the last action never lingers there.
+  function toast(text, error = false) {
+    const message = String(text || '').trim();
+    if (!message) return;
+    const box = $('toasts');
+    const item = document.createElement('div');
+    item.className = 'toast';
+    item.dataset.error = String(Boolean(error));
+    item.setAttribute('role', error ? 'alert' : 'status');
+    const body = Object.assign(document.createElement('span'), { className: 'toast-text', textContent: message });
+    const close = Object.assign(document.createElement('button'), { type: 'button', className: 'toast-close', textContent: '✕' });
+    close.setAttribute('aria-label', '关闭提示');
+    const dismiss = () => {
+      clearTimeout(timer);
+      if (item.classList.contains('leaving')) return;
+      item.classList.add('leaving');
+      setTimeout(() => item.remove(), 130);
+    };
+    close.onclick = dismiss;
+    item.append(body, close);
+    box.append(item);
+    while (box.children.length > 4) box.firstElementChild.remove();
+    const timer = setTimeout(dismiss, error ? 7000 : 3500);
+  }
+
   function fail(error) {
-    $('status').dataset.error = 'true';
-    $('status').textContent = error.message;
+    toast(error?.message || String(error || '操作失败'), true);
   }
 
   function tell(text) {
-    $('status').dataset.error = 'false';
-    $('status').textContent = text;
+    toast(text);
   }
 
   function turnSpinner() {
@@ -794,6 +1273,20 @@
         draftOptions: [...draftOptions],
         directoryCollapsed,
         directoryWidth,
+        view,
+        filesTab,
+        filesWidth,
+        filesCollapsed,
+        fileRoot,
+        composerHidden,
+        terminalVisible,
+        terminalMaximized,
+        termHeight,
+        terminalTabs: terminalTabs.map(({ id, project, root, title }) => ({ id, project, root, title })),
+        activeTerminalId,
+        openFiles,
+        activeFiles: [...activeByProject],
+        treeExpanded: [...treeExpanded].map(([project, paths]) => [project, [...paths]]),
       };
       document.open();
       document.write(html);
@@ -826,7 +1319,7 @@
 
   function reloadInterface() {
     if (running || busy || replacingInterface) {
-      fail(new Error('请等当前 Claude Code 操作结束后再刷新界面。'));
+      fail(new Error('请等当前回复结束后再刷新界面。'));
       return;
     }
     void perform(async () => {
@@ -846,13 +1339,23 @@
     plus: '<path d="M12 5v14M5 12h14"/>',
     check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
     chevron: '<path d="M6 9l6 6 6-6"/>',
+    expand: '<path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/>',
+    collapse: '<path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/>',
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
     clipboard: '<path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 12h8m-8 4h6"/>',
-    inputFocus: '<path d="M8 4H4v4m12-4h4v4M4 16v4h4m12-4v4h-4M10 8h4m-2 0v8m-2 0h4"/>',
     select: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',
     directory: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/><path class="directory-chevron" d="m16.5 9-3 3 3 3"/>',
     right: '<path d="M9 6l6 6-6 6"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
+    refresh: '<path d="M20 11a8 8 0 1 0-.6 3.6"/><path d="M20 5v6h-6"/>',
+    close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
+    git: '<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="7.5" r="2.2"/><path d="M6 8.2v7.6M18 9.7c0 3.2-2.6 3.6-5.6 4"/>',
+    terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>',
+    keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.4"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14.5h8"/>',
+    clear: '<path d="M4 7h16M9 7V5h6v2M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M10 11v6M14 11v6"/>',
+    filePlus: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/>',
+    folderPlus: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/>',
   };
   function icon(name) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -1038,6 +1541,12 @@
       get: () => value,
       set: next => { value = options.some(option => option.value === next) ? next : options[0].value; paint(); },
     });
+    Object.defineProperty(button, 'options', { get: () => options });
+    // Each agent offers its own choices; the current value is kept when the new list has it.
+    button.setOptions = next => {
+      options = next;
+      button.value = value;
+    };
     button.repaint = paint;
     button.onclick = () => {
       if (menuAnchor === button) return closeMenu();
@@ -1056,32 +1565,67 @@
     return match ? match[1][0].toUpperCase() + match[1].slice(1) + ' ' + match[2] + '.' + match[3] : id || '';
   };
 
-  picker('mode', [
+  // ---------- Agent 和它们各自的选项 ----------
+  const modeOptions = [
     { value: 'manual', label: '每次询问', hint: '每个操作都先征求你的同意' },
     { value: 'plan', label: '计划模式', hint: '只读，先给出计划再动手' },
     { value: 'acceptEdits', label: '自动接受编辑', hint: '改文件不再询问，其他操作仍会询问' },
     { value: 'auto', label: '自动判断', hint: '由模型判断哪些操作需要询问' },
     { value: 'dontAsk', label: '仅允许已授权', hint: '未授权的操作直接拒绝' },
     { value: 'bypassPermissions', label: '完全放行', hint: '不经询问执行任何操作，有风险', danger: true },
-  ]);
-  picker('model', [
-    { value: '', label: '默认模型', hint: '使用 Claude Code 的当前设置' },
-    { value: 'sonnet', label: 'Sonnet 5.5' },
-    { value: 'opus', label: 'Opus 5.5' },
-    { value: 'haiku', label: 'Haiku 5.5' },
-  ], (value, option) => value ? option.label : (session?.resolved ? '默认 · ' + prettyModel(session.resolved) : option.label));
-  picker('effort', [
-    { value: '', label: '默认强度' },
-    { value: 'low', label: '思考：低' },
-    { value: 'medium', label: '思考：中' },
-    { value: 'high', label: '思考：高' },
-    { value: 'xhigh', label: '思考：超高' },
-    { value: 'max', label: '思考：最高' },
-  ]);
+  ];
+  // Codex has a sandbox instead of per-tool rules, so its modes mean something slightly different.
+  const codexModes = {
+    manual: { hint: '在项目内读写；越出沙箱前先征求你的同意' },
+    auto: { label: '自动', hint: '在项目内读写和运行命令，不再询问' },
+    bypassPermissions: { hint: '不受沙箱限制，不经询问执行任何操作，有风险' },
+  };
+  const claudeModels = { sonnet: 'Sonnet 5.5', opus: 'Opus 5.5', haiku: 'Haiku 5.5' };
+  const effortLabels = { '': '默认强度', none: '思考：关闭', minimal: '思考：极低', low: '思考：低', medium: '思考：中', high: '思考：高', xhigh: '思考：超高', max: '思考：最高', ultra: '思考：极限' };
+  // Used until the service reports the installed agents and their models.
+  let agentList = [
+    { id: 'claude', label: 'Claude Code', modes: modeOptions.map(option => option.value), models: ['', 'sonnet', 'opus', 'haiku'].map(value => ({ value })), efforts: ['', 'low', 'medium', 'high', 'xhigh', 'max'] },
+    { id: 'codex', label: 'Codex', modes: ['manual', 'auto', 'bypassPermissions'], models: [{ value: '' }], efforts: ['', 'low', 'medium', 'high', 'xhigh'] },
+  ];
+  const agentInfo = id => agentList.find(agent => agent.id === id) || agentList[0];
+  const agentLabel = id => agentInfo(id || 'claude').label;
+  const modelName = id => agentList.flatMap(agent => agent.models).find(model => model.value === id && model.label)?.label || claudeModels[id] || prettyModel(id);
+  const promptPlaceholder = agent => '给 ' + agentLabel(agent) + ' 发消息：/ 调出命令，@ 引用文件，可粘贴或拖入文件';
+
+  picker('agent', agentList.map(agent => ({ value: agent.id, label: agent.label })));
+  picker('mode', modeOptions);
+  picker('model', [{ value: '', label: '默认模型' }],
+    (value, option) => value ? option.label : (session?.resolved ? '默认 · ' + modelName(session.resolved) : option.label));
+  picker('effort', [{ value: '', label: '默认强度' }]);
+
+  function applyAgentOptions(agent) {
+    const info = agentInfo(agent);
+    $('mode').setOptions(modeOptions.map(option => {
+      const supported = info.modes.includes(option.value);
+      return { ...option, ...(info.id === 'codex' ? codexModes[option.value] : {}), ...(supported ? {} : { disabled: true, hint: info.label + ' 不支持这个模式' }) };
+    }));
+    $('model').setOptions(info.models.map(model => model.value
+      ? { value: model.value, label: model.label || claudeModels[model.value] || model.value, hint: model.hint }
+      : { value: '', label: '默认模型', hint: '使用 ' + info.label + ' 的当前设置' }));
+    $('effort').setOptions(info.efforts.map(value => ({ value, label: effortLabels[value] || '思考：' + value })));
+    prompt.placeholder = promptPlaceholder(info.id);
+  }
+
+  async function loadAgents() {
+    try {
+      const { agents } = await call('list_agents');
+      if (!Array.isArray(agents) || !agents.length) return;
+      agentList = agents.map(agent => agent.error ? { ...agentInfo(agent.id), ...agent } : agent);
+      $('agent').setOptions(agentList.map(agent => ({
+        value: agent.id, label: agent.label, ...(agent.error ? { disabled: true, hint: '无法启动：' + agent.error } : {}),
+      })));
+      renderOptions();
+    } catch {
+      // An older service only runs Claude Code; the built-in choices still apply.
+    }
+  }
   $('attach').append(icon('clip'));
   $('clipboard-open').append(icon('clipboard'));
-  $('prompt-focus-reset').append(icon('inputFocus'));
-  $('prompt-focus-reset').onclick = restorePromptFocus;
   $('send').append(icon('send'));
   const directoryMenu = $('directory-menu');
   directoryMenu.append(icon('dots'));
@@ -1091,6 +1635,7 @@
       { label: '导入会话', disabled: !connected || importing, run: openImport },
       { label: '项目信息', hint: '记忆、Skills 和 MCP 服务', disabled: !connected || busy || !(session?.project || current), run: openInfo },
       '-',
+      { label: '恢复输入焦点', hint: '重置输入框的输入法焦点状态', run: restorePromptFocus },
       { label: '刷新界面', disabled: !connected || busy || running, run: reloadInterface },
       ...(standalone || !localApi ? [] : [{
         label: '在浏览器中打开', hint: directApi ? '已直连本机服务' : '当前经 Codex 转发', disabled: !connected, run: openInBrowser,
@@ -1839,7 +2384,7 @@
     fullImage.removeAttribute('src');
     fullImage.style.removeProperty('width');
     fullImage.style.removeProperty('height');
-    fullImage.alt = entry.label || 'Claude Code 查看过的图像 ' + (index + 1);
+    fullImage.alt = entry.label || '工具查看过的图像 ' + (index + 1);
     imageZoomMode = 'fit';
     updateImageZoomControls();
     $('image-status').textContent = '正在加载图像…';
@@ -2117,7 +2662,7 @@
   $('copy-selection').onclick = async () => {
     const text = session?.messages.flatMap((message, index) => {
       if (!selectedMessages.has(index)) return [];
-      const author = message.role === 'user' ? '用户' : 'Claude Code';
+      const author = message.role === 'user' ? '用户' : agentLabel(message.agent);
       const body = messageBodyForCopy(message);
       return [author + '\n' + (body || '（无文本内容）')];
     }).join('\n\n');
@@ -2179,7 +2724,7 @@
     select.onclick = selectMessage;
     article.append(check);
     const label = document.createElement('strong');
-    label.textContent = 'Claude Code';
+    label.textContent = agentLabel(message.agent) + (message.model ? ' · ' + modelName(message.model) : '');
     article.append(label);
     const previous = session.messages[index - 1];
     if (message.role === 'assistant' && !message.error && message.note !== '（已停止）' &&
@@ -2218,6 +2763,7 @@
     if (message.role !== 'user') {
       const id = session.id;
       addAction('Git 改动', () => void openGitReview(id));
+      if (!running) actions.push({ label: '从这里分叉', hint: '复制到这条回复为止的历史到新会话', run: () => void forkSession({ id, project: session.project }, index) });
       if (message === session?.messages.at(-1) && message.rewind?.files.length && !running) {
         if (message.rewind.applied) footer.append(Object.assign(document.createElement('span'), { className: 'meta', textContent: '文件改动已撤销' }));
         else addAction('撤销文件改动', () => void reviewRewind(id, index, '撤销最近一轮的文件改动'));
@@ -2271,16 +2817,10 @@
     $('gitDiff').replaceChildren(Object.assign(document.createElement('p'), { className: 'muted', textContent: text }));
   }
 
-  async function showGitFile(id, file, button) {
-    const selection = ++gitSelection;
-    for (const item of $('gitFiles').children) item.setAttribute('aria-pressed', String(item === button));
-    gitHint('正在读取文件差异…');
-    try {
-      const result = await call('git_review', { id, file });
-      if (selection !== gitSelection || !gitDialog.open) return;
-      const sections = [['已暂存', result.staged], ['未暂存', result.working], ['未跟踪', result.untracked]].filter(([, diff]) => diff);
-      if (!sections.length) return gitHint(result.note || '这个文件没有可显示的文本差异。');
-      $('gitDiff').replaceChildren(...sections.flatMap(([title, patch]) => {
+  function diffBlocks(result) {
+    return [['已暂存', result.staged], ['未暂存', result.working], ['未跟踪', result.untracked]]
+      .filter(([, patch]) => patch)
+      .flatMap(([title, patch]) => {
         const pre = document.createElement('pre');
         for (const line of patch.trimEnd().split('\n')) {
           const style = line.startsWith('+') ? 'add' : line.startsWith('-') ? 'del' : '';
@@ -2289,7 +2829,19 @@
         const heading = Object.assign(document.createElement('h3'), { textContent: title });
         heading.append(' ', wrapButton(pre));
         return [heading, pre];
-      }));
+      });
+  }
+
+  async function showGitFile(id, file, button) {
+    const selection = ++gitSelection;
+    for (const item of $('gitFiles').children) item.setAttribute('aria-pressed', String(item === button));
+    gitHint('正在读取文件差异…');
+    try {
+      const result = await call('git_review', { id, file });
+      if (selection !== gitSelection || !gitDialog.open) return;
+      const blocks = diffBlocks(result);
+      if (!blocks.length) return gitHint(result.note || '这个文件没有可显示的文本差异。');
+      $('gitDiff').replaceChildren(...blocks);
       $('gitDiff').scrollTop = 0;
     } catch (error) {
       if (selection === gitSelection && gitDialog.open) gitHint(error.message);
@@ -2329,12 +2881,17 @@
   const messageList = $('messages');
   const jumpLatest = $('jump-latest');
   function updateJumpLatest() {
-    jumpLatest.hidden = messageList.scrollHeight - messageList.clientHeight - messageList.scrollTop < 120;
+    jumpLatest.hidden = view !== 'chat' || messageList.hidden ||
+      messageList.scrollHeight - messageList.clientHeight - messageList.scrollTop < 120;
   }
   messageList.addEventListener('scroll', updateJumpLatest, { passive: true });
   jumpLatest.onclick = () => { messageList.scrollTop = messageList.scrollHeight; };
   new ResizeObserver(([entry]) => {
-    document.querySelector('main').style.setProperty('--composer-height', entry.target.offsetHeight + 'px');
+    // When the composer is docked in the sidebar it no longer covers the
+    // message area's bottom edge, so the jump button needs no extra offset.
+    const host = document.querySelector('main');
+    const inPanel = entry.target.parentElement !== host;
+    host.style.setProperty('--composer-height', (inPanel ? 0 : entry.target.offsetHeight) + 'px');
     updateJumpLatest();
   }).observe(document.querySelector('main > form'));
 
@@ -2361,7 +2918,7 @@
     const title = document.createElement('strong');
     card.append(title);
     if (request.kind === 'question') {
-      title.textContent = 'Claude Code 想问你';
+      title.textContent = agentLabel(liveAgent) + ' 想问你';
       const fields = request.questions.map((question, index) => {
         const box = document.createElement('div');
         box.className = 'q';
@@ -2397,7 +2954,7 @@
       return card;
     }
     if (request.kind === 'plan') {
-      title.textContent = 'Claude Code 提交了一份计划，等你确认';
+      title.textContent = agentLabel(liveAgent) + ' 提交了一份计划，等你确认';
       const plan = document.createElement('div');
       plan.className = 'plan';
       plan.append(renderText(request.plan || '（空计划）'));
@@ -2408,7 +2965,7 @@
       ]);
       return card;
     }
-    title.textContent = 'Claude Code 想使用 ' + request.tool;
+    title.textContent = agentLabel(liveAgent) + ' 想使用 ' + request.tool;
     if (request.detail) card.append(Object.assign(document.createElement('code'), { textContent: request.detail }));
     if (request.input && request.input !== '{}') {
       const more = document.createElement('details');
@@ -2432,7 +2989,7 @@
       node = document.createElement('article');
       node.id = 'live';
       node.dataset.role = 'assistant';
-      const label = Object.assign(document.createElement('strong'), { textContent: 'Claude Code' });
+      const label = document.createElement('strong');
       const body = Object.assign(document.createElement('div'), { className: 'live-body' });
       const progress = Object.assign(document.createElement('div'), { className: 'turn-progress' });
       progress.append(turnSpinner(), Object.assign(document.createElement('span'), { className: 'live-status' }));
@@ -2447,6 +3004,7 @@
       };
       box.append(node);
     }
+    node.querySelector('strong').textContent = agentLabel(liveAgent);
     const wait = node.querySelector('.turn-progress');
     const status = liveIsStopping ? '正在停止…' : livePending.length ? '等待你的确认' : liveStatus || (!live.length || live.at(-1)?.type === 'thinking' ? '思考中…' : '回复中…');
     wait.querySelector('.turn-spinner').hidden = Boolean(livePending.length);
@@ -2514,22 +3072,29 @@
 
   function renderOptions() {
     const options = session || draftOptions.get(current) || defaultOptions;
-    for (const option of Object.keys(defaultOptions)) {
+    $('agent').value = options.agent || defaultOptions.agent;
+    applyAgentOptions($('agent').value);
+    for (const option of ['mode', 'model', 'effort']) {
       $(option).value = options[option] ?? defaultOptions[option];
     }
   }
 
   function render({ keepScroll = false } = {}) {
     const messages = $('messages');
-    const scrollTop = messages.scrollTop;
+    const visible = view === 'chat' && !messages.hidden;
+    const scrollTop = visible ? messages.scrollTop : chatScroll;
     updateMessageSelection();
     const lastRewindableTurn = session?.messages.findLastIndex(item => item.rewind?.files.length && !item.rewind.applied) ?? -1;
     messages.replaceChildren(...(session ? session.messages.map((message, index) => renderArticle(message, index, lastRewindableTurn)) : [renderEmpty()]));
-    messages.scrollTop = keepScroll || selectionSession !== null ? scrollTop : messages.scrollHeight;
+    if (visible) {
+      messages.scrollTop = keepScroll || selectionSession !== null ? scrollTop : messages.scrollHeight;
+      if (!keepScroll && selectionSession === null) chatAtBottom = true;
+    }
     renderOptions();
     renderLive();
     renderTree();
     updateControls();
+    syncFilesProject();
   }
 
   function usageText() {
@@ -2551,6 +3116,8 @@
     if (stop) stop.disabled = liveTurn === null || liveIsStopping ||
       (stopRequest?.id === session?.id && stopRequest?.turn === liveTurn);
     $('mode').disabled = $('model').disabled = $('effort').disabled = busy || !connected;
+    $('agent').disabled = busy || !connected || running;
+    $('agent').title = running ? '回复结束后才能切换 agent' : '回复这条消息的 agent，可随时切换';
     $('model').repaint();
     const where = [label(session?.project || current || ''), usageText()].filter(Boolean).join(' · ');
     $('where').textContent = where;
@@ -2587,6 +3154,22 @@
     }
   }
 
+  // A fork is an independent copy of the history; the two sessions then continue separately.
+  async function forkSession(item, turn) {
+    const live = item.running || (item.id === session?.id && running);
+    if (live) return tell('请先停止回复再分叉。');
+    let id;
+    await perform(async () => {
+      const result = await call('fork_session', { id: item.id, ...(turn === undefined ? {} : { turn }) });
+      id = result.id;
+      await refresh();
+    });
+    if (!id) return;
+    await openSession(id);
+    tell(turn === undefined ? '已分叉为新会话，历史已全部复制；可在输入框切换 agent'
+      : '已从这里分叉出新会话，历史复制到这条回复为止；可在输入框切换 agent');
+  }
+
   const label = project => names[project] || base(project);
 
   function renameProject(project) {
@@ -2619,6 +3202,7 @@
       { label: '项目信息', hint: '记忆、Skills 和 MCP 服务', disabled: !connected || busy, run: () => openInfo('skills', project) },
       { label: '重命名', hint: '只改显示名称，不改文件夹', run: () => renameProject(project) },
       { label: '复制路径', run: () => copyText(project).then(() => tell('已复制：' + project), fail) },
+      { label: '远程目录…', hint: '绑定 SSH 远程目录，浏览远程文件和 Git', run: () => void openRemoteDialog(project) },
       { label: '在文件资源管理器中打开', run: () => perform(() => call('open_folder', { project })) },
       '-',
       { label: '移除项目', hint: hasSessions ? '请先删除该项目下的会话' : '', danger: true, disabled: hasSessions, confirm: '再点一次确认移除', run: () => removeProject(project) },
@@ -2630,6 +3214,11 @@
     return [
       ...(live ? [{ label: '停止回复', run: () => call('stop_message', { id: item.id }).catch(fail) }, '-'] : []),
       { label: '重命名', hint: live ? '回复进行中，暂不可用' : '', disabled: live, run: () => { renaming = item.id; renderTree(); } },
+      {
+        label: '分叉会话', hint: live ? '请先停止回复' : item.messageCount === 0 ? '会话还没有内容' : '复制全部历史到新会话，两个会话各自继续',
+        disabled: live || item.messageCount === 0, run: () => void forkSession(item),
+      },
+      { label: '项目信息', hint: '记忆、Skills 和 MCP 服务', disabled: !connected || busy, run: () => openInfo('skills', item.project) },
       { label: '复制项目路径', run: () => copyText(item.project).then(() => tell('已复制：' + item.project), fail) },
       '-',
       {
@@ -2638,7 +3227,6 @@
           await call('delete_session', { id: item.id });
           if (session?.id === item.id) {
             session = null; watchId = null; running = false; current = item.project;
-            promptLatinRecoveryEnabled = true;
           }
           await refresh();
           render();
@@ -2768,7 +3356,7 @@
         if (isRunning || item.unread) {
           const indicator = document.createElement('span');
           indicator.className = 'turn-indicator';
-          indicator.title = isRunning ? 'Claude Code 正在处理' : '有未读回复';
+          indicator.title = isRunning ? '正在回复' : '有未读回复';
           open.setAttribute('aria-label', item.title + '，' + indicator.title);
           indicator.append(isRunning ? turnSpinner() : Object.assign(document.createElement('span'), { className: 'unread-dot' }));
           open.append(indicator);
@@ -2850,7 +3438,6 @@
 
   function startNew(project) {
     savePromptDraft();
-    promptLatinRecoveryEnabled = true;
     watchId = null;
     running = false;
     renderQueue([]);
@@ -2878,7 +3465,6 @@
       renderQueue(opened.queued || []);
       session = opened.session;
       loadPromptDraft(session.id);
-      promptLatinRecoveryEnabled = true;
       current = session.project;
       commandsFor(current);
       render();
@@ -2962,7 +3548,7 @@
     if (importing) return;
     importing = true;
     importQuery.disabled = true;
-    importStatus.textContent = importSource === 'codex' ? '正在把 Codex 会话转换为 Claude Code 会话…' : '正在导入会话…';
+    importStatus.textContent = importSource === 'codex' ? '正在导入 Codex 会话…' : '正在导入会话…';
     try {
       await call(importSource === 'codex' ? 'import_codex_session' : 'import_native_session', { id });
       importDialog.close();
@@ -3066,6 +3652,7 @@
     live = [];
     livePending = [];
     liveStatus = '';
+    liveAgent = session.agent || 'claude';
     liveTurn = null;
     liveIsStopping = false;
     stopRequest = null;
@@ -3085,6 +3672,7 @@
         retries = 0;
         renderQueue(result.queued || []);
         liveStatus = result.status || '';
+        liveAgent = result.agent || liveAgent;
         liveTurn = Number.isInteger(result.turn) ? result.turn : null;
         liveIsStopping = Boolean(result.stopping);
         if (stopRequest?.turn !== liveTurn) stopRequest = null;
@@ -3131,8 +3719,8 @@
       const { session: completedSession } = opened;
       if (session?.id !== id || watchId !== null || watchGeneration !== generation) return;
       if (session !== beforeRead) {
-        const { mode, model, effort, resolved } = session;
-        Object.assign(completedSession, { mode, model, effort, resolved });
+        const { agent, mode, model, effort, resolved } = session;
+        Object.assign(completedSession, { agent, mode, model, effort, resolved });
       }
       session = completedSession;
       if (opened.running && !failure) {
@@ -3140,6 +3728,7 @@
         return;
       }
       await refresh();
+      refreshFilesAfterAgentTurn();
     } catch (error) {
       failure ||= error;
     }
@@ -3151,9 +3740,10 @@
     else if (finished) {
       const last = session.messages.at(-1);
       if (last?.role !== 'assistant') return;
-      if (last.error) fail(new Error('Claude Code 回复失败'));
-      else if (last.note === '（已停止）') tell('Claude Code 已停止');
-      else tell('✓ Claude Code 回复完成');
+      const replier = agentLabel(last.agent);
+      if (last.error) fail(new Error(replier + ' 回复失败'));
+      else if (last.note === '（已停止）') tell(replier + ' 已停止');
+      else tell('✓ ' + replier + ' 回复完成');
     }
   }
 
@@ -3161,8 +3751,7 @@
     if (busy || !connected) return;
     busy = true;
     updateControls();
-    $('status').textContent = '';
-    $('status').dataset.error = 'false';
+    setStatus('');
     try {
       await task();
     } catch (error) {
@@ -3362,14 +3951,44 @@
     void addFiles(files);
   };
   const composer = document.querySelector('.composer');
+  const dragTypes = event => [...(event.dataTransfer?.types || [])];
+  const isInternalFileDrag = event => dragTypes(event).includes('application/x-cc-file');
+  const isInternalSelectionDrag = event => dragTypes(event).includes('application/x-cc-selection');
+  const acceptsComposerDrag = event => isInternalFileDrag(event) || isInternalSelectionDrag(event) || dragTypes(event).includes('Files');
   composer.ondragover = event => {
-    if ([...(event.dataTransfer?.types || [])].includes('Files')) { event.preventDefault(); composer.dataset.drop = 'true'; }
+    if (acceptsComposerDrag(event)) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      composer.dataset.drop = 'true';
+    }
   };
   composer.ondragleave = () => { composer.dataset.drop = 'false'; };
   composer.ondrop = event => {
     composer.dataset.drop = 'false';
-    if (!event.dataTransfer?.items?.length) return;
+    const internal = isInternalFileDrag(event);
+    const selection = isInternalSelectionDrag(event);
+    // Plain text from elsewhere keeps the textarea's native drop.
+    if (!internal && !selection && !dragTypes(event).includes('Files')) return;
     event.preventDefault();
+    if (selection) {
+      try {
+        const payload = JSON.parse(event.dataTransfer.getData('application/x-cc-selection'));
+        addSelectionContext(payload, payload?.text, payload?.start, payload?.end);
+      } catch {}
+      return;
+    }
+    if (internal) {
+      try {
+        const payload = JSON.parse(event.dataTransfer.getData('application/x-cc-file'));
+        if (typeof payload?.project === 'string' && typeof payload?.path === 'string') {
+          const root = payload.root === 'remote' ? 'remote' : 'local';
+          // Folders become an @ reference; agents read the directory themselves.
+          if (payload.dir) insertFileReference(payload.project, root, payload.path);
+          else void addProjectAttachment(payload.project, payload.path, root);
+        }
+      } catch {}
+      return;
+    }
     const files = [];
     let folder = false;
     for (const item of event.dataTransfer.items) {
@@ -3381,16 +4000,2618 @@
     if (files.length) void addFiles(files);
   };
 
+// ---------- Chat / File 视图、右侧文件与 Git 面板 ----------
+  const filesPanel = $('files-panel');
+  const filesToggle = $('files-toggle');
+  const filesSplitter = $('files-splitter');
+  const mainEl = document.querySelector('main');
+  const composerForm = document.querySelector('main > form');
+  const composerToggle = $('composer-toggle');
+  const chatPanelSlot = $('chat-panel-slot');
+  // Remembers the tab that was active before the terminal forced the Chat tab,
+  // so hiding the terminal can restore it.
+  let chatAutoTab = '';
+  const filePreview = $('file-preview');
+  const fileTabs = $('file-tabs');
+  const fileProject = () => session?.project || current || '';
+  const rootKey = (project, root) => project + '\u0000' + root;
+  const rootName = root => root === 'remote' ? '远程' : '本地';
+  // Root rows show the bound directory's own name, not the project display name.
+  function rootDirectoryName(project, root) {
+    if (root === 'remote') {
+      const directory = remoteOf(project)?.directory || '';
+      const trimmed = directory.replace(/\/+$/, '');
+      return trimmed.split('/').at(-1) || trimmed || '远程目录';
+    }
+    return base(project.replace(/[\\/]+$/, ''));
+  }
+  const fileStatusbar = $('file-statusbar');
+  const fileLanguageNames = {
+    js: 'JavaScript', mjs: 'JavaScript', cjs: 'JavaScript', jsx: 'JavaScript', ts: 'TypeScript', tsx: 'TypeScript',
+    json: 'JSON', html: 'HTML', htm: 'HTML', vue: 'Vue', css: 'CSS', scss: 'SCSS', less: 'Less',
+    md: 'Markdown', markdown: 'Markdown', py: 'Python', pyw: 'Python', sh: 'Shell', bash: 'Shell', zsh: 'Shell',
+    ps1: 'PowerShell', psm1: 'PowerShell', yml: 'YAML', yaml: 'YAML', sql: 'SQL', go: 'Go', rs: 'Rust',
+    diff: 'Diff', patch: 'Diff', dockerfile: 'Dockerfile', ini: 'INI', conf: 'Config', properties: 'Properties',
+    toml: 'TOML', xml: 'XML', svg: 'SVG', plist: 'XML', txt: '纯文本',
+  };
+  function fileLanguage(path) {
+    const name = path.split('/').at(-1).toLowerCase();
+    if (name === 'dockerfile') return 'Dockerfile';
+    if (name === 'makefile') return 'Makefile';
+    const ext = name.includes('.') ? name.split('.').at(-1) : '';
+    return fileLanguageNames[ext] || (ext ? ext.toUpperCase() : '纯文本');
+  }
+
+  // Images, audio and video preview inline; everything else goes through the text viewer.
+  const mediaMimes = {
+    png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp',
+    bmp: 'image/bmp', ico: 'image/x-icon', avif: 'image/avif', apng: 'image/apng', svg: 'image/svg+xml',
+    mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg', oga: 'audio/ogg', m4a: 'audio/mp4',
+    aac: 'audio/aac', flac: 'audio/flac', opus: 'audio/ogg',
+    mp4: 'video/mp4', m4v: 'video/mp4', webm: 'video/webm', ogv: 'video/ogg', mov: 'video/quicktime',
+  };
+  function mediaMime(path) {
+    const name = path.split('/').at(-1).toLowerCase();
+    const ext = name.includes('.') ? name.split('.').at(-1) : '';
+    return mediaMimes[ext] || '';
+  }
+  function mediaLabel(mime) {
+    return mime.startsWith('image/') ? '图片' : mime.startsWith('audio/') ? '音频' : '视频';
+  }
+  function forgetFile(key) {
+    const cached = fileContents.get(key);
+    if (cached?.data?.mediaUrl) URL.revokeObjectURL(cached.data.mediaUrl);
+    fileContents.delete(key);
+  }
+
+  function setFileStatus(left, right) {
+    const groups = [];
+    for (const [align, items] of [['', left], ['right', right]]) {
+      const list = (items || []).filter(Boolean);
+      if (!list.length) continue;
+      const group = document.createElement('div');
+      group.className = align ? 'fs-group fs-right' : 'fs-group';
+      for (const item of list) {
+        if (item instanceof Node) group.append(item);
+        else group.append(Object.assign(document.createElement('span'), { className: 'fs-item', textContent: item, title: item }));
+      }
+      groups.push(group);
+    }
+    fileStatusbar.replaceChildren(...groups);
+    fileStatusbar.hidden = !groups.length;
+  }
+
+  function fileMetaRow(file, nodes) {
+    const meta = document.createElement('div');
+    meta.className = 'file-meta';
+    const label = Object.assign(document.createElement('span'), { className: 'path' });
+    fillFileMetaPath(label, file);
+    meta.append(label, ...nodes);
+    return meta;
+  }
+
+  function fileMoreButton(items) {
+    const button = Object.assign(document.createElement('button'), { type: 'button', className: 'file-more' });
+    button.setAttribute('aria-haspopup', 'menu');
+    button.setAttribute('aria-expanded', 'false');
+    button.setAttribute('aria-label', '更多文件操作');
+    button.title = '更多操作';
+    button.append(icon('dots'));
+    button.onclick = () => openMenu(button, items);
+    return button;
+  }
+
+  function fileSizeChip(data) {
+    return typeof data.size === 'number'
+      ? Object.assign(document.createElement('small'), { className: 'file-size', textContent: sizeText(data.size) })
+      : null;
+  }
+  const gitTreeCache = new Map();
+  const gitStatusCache = new Map();
+  const editorBuffers = new Map();
+  const remoteInfo = new Map();
+  let remoteDialogProject = '';
+  let remoteRequest = 0;
+
+  function projectFiles() { return openFiles.filter(file => file.project === fileProject()); }
+
+  function activeFileKey() {
+    const files = projectFiles();
+    if (!files.length) return '';
+    const wanted = activeByProject.get(fileProject());
+    return files.some(file => file.key === wanted) ? wanted : files[0].key;
+  }
+
+  function activeFileEntry() {
+    const key = activeFileKey();
+    return projectFiles().find(file => file.key === key) || null;
+  }
+
+  function base64Utf8(text) {
+    const bytes = new TextEncoder().encode(text);
+    let binary = '';
+    for (let offset = 0; offset < bytes.length; offset += 0x8000) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+    }
+    return btoa(binary);
+  }
+
+  // Dragging selected lines from the File view becomes a context attachment
+  // (a chip) instead of pasting raw text or cutting the source. The chip's
+  // payload is a small text file with the source path and line range header.
+  function addSelectionContext(target, text, start, end) {
+    if (!target || typeof target.path !== 'string' || typeof text !== 'string' || !text.trim()) return;
+    const head = Math.max(0, Math.trunc(Number(start) || 0));
+    const tail = Math.max(0, Math.trunc(Number(end) || 0));
+    const first = head && tail ? Math.min(head, tail) : head || tail;
+    const last = head && tail ? Math.max(head, tail) : head || tail;
+    const root = target.root === 'remote' ? 'remote' : 'local';
+    const kind = target.kind === 'diff' ? 'diff' : 'file';
+    const range = last ? (last !== first ? first + '-' + last : String(first)) : '';
+    const source = 'selection:' + target.project + ':' + root + ':' + kind + ':' + target.path + ':' + range;
+    if (attachments.some(file => file.source === source)) { tell('这段内容已经在上下文里。'); return; }
+    if (images.length + attachments.length >= 5) { tell('一次最多添加 5 个文件。'); return; }
+    if (text.length > 4_500_000) { tell('选中的内容太大，请直接拖文件。'); return; }
+    const base = target.path.split('/').at(-1);
+    const name = base + (range ? ':' + range : '') + (kind === 'diff' ? ' 差异' : '');
+    const where = absolutePath(target.project, root, target.path);
+    const lines = range ? ' 第 ' + first + (last !== first ? '-' + last : '') + ' 行' : '';
+    const header = '[摘录：' + where + lines + ']\n';
+    attachments.push({ name, data: base64Utf8(header + text), source });
+    renderThumbs();
+    tell('已添加上下文：' + name);
+  }
+
+  function insertAtCursor(text) {
+    revealComposer();
+    const start = prompt.selectionStart ?? prompt.value.length;
+    const end = prompt.selectionEnd ?? start;
+    prompt.value = prompt.value.slice(0, start) + text + prompt.value.slice(end);
+    const caret = start + text.length;
+    prompt.setSelectionRange(caret, caret);
+    prompt.focus();
+    promptHistory = null;
+    updateControls();
+  }
+
+  // Remote files cannot be opened with @ locally; give the agent an absolute remote path instead.
+  function fileReference(project, root, path) {
+    const info = remoteInfo.get(project);
+    if (root === 'remote' && info?.remote) {
+      return info.remote.directory.replace(/\/+$/, '') + '/' + path;
+    }
+    return '@' + path;
+  }
+
+  function insertFileReference(project, root, path) {
+    insertAtCursor(fileReference(project, root, path) + ' ');
+  }
+
+  async function addProjectAttachment(project, path, root = 'local') {
+    if (images.length + attachments.length >= 5) { tell('一次最多添加 5 个文件。'); return; }
+    const source = (root === 'remote' ? '远程:' : '') + path;
+    if (attachments.some(file => file.source === source)) { tell('已在附件里：' + source); return; }
+    try {
+      const { data } = await call('read_project_file', { project, path, base64: true, root });
+      attachments.push({ name: path.split('/').at(-1), data, source });
+      renderThumbs();
+      tell('已添加附件：' + source);
+    } catch (error) {
+      insertFileReference(project, root, path);
+      tell(error.message + ' 已在输入框插入文件路径。');
+    }
+  }
+
+  function setFileDrag(event, project, path, root, dir = false) {
+    if (!event.dataTransfer) return;
+    event.dataTransfer.setData('application/x-cc-file', JSON.stringify({ project, path, root, dir }));
+    event.dataTransfer.setData('text/plain', fileReference(project, root, path));
+    event.dataTransfer.effectAllowed = 'copy';
+  }
+
+  // ---- 主视图切换 ----
+  function applyView() {
+    $('chat-tab').setAttribute('aria-selected', String(view === 'chat'));
+    $('file-tab').setAttribute('aria-selected', String(view === 'file'));
+    $('messages').hidden = view !== 'chat';
+    $('file-view').hidden = view !== 'file';
+    $('jump-latest').hidden = view !== 'chat';
+  }
+
+  function showView(next) {
+    if (next !== 'chat' && next !== 'file') return;
+    if (next === view) return;
+    if (view === 'chat' && !$('messages').hidden) {
+      const list = $('messages');
+      chatScroll = list.scrollTop;
+      chatAtBottom = list.scrollHeight - list.clientHeight - chatScroll < 40;
+    }
+    view = next;
+    applyView();
+    if (view === 'chat') {
+      const list = $('messages');
+      list.scrollTop = chatAtBottom ? list.scrollHeight : chatScroll;
+      updateJumpLatest();
+    } else {
+      renderFileView();
+      filePreview.focus({ preventScroll: true });
+    }
+  }
+
+  // ---- 已打开的文件标签 ----
+  function openFileTab(path, root = fileRoot) {
+    const project = fileProject();
+    if (!project) { tell('请先选择一个项目。'); return; }
+    fileRoot = root;
+    const key = 'file:' + project + ':' + root + ':' + path;
+    if (!openFiles.some(file => file.key === key)) openFiles.push({ key, project, path, kind: 'file', root });
+    activeByProject.set(project, key);
+    showView('file');
+    renderFileTabs();
+    renderFileView();
+  }
+
+  function openDiffTab(path, root = fileRoot) {
+    const project = fileProject();
+    if (!project) { tell('请先选择一个项目。'); return; }
+    fileRoot = root;
+    const key = 'diff:' + project + ':' + root + ':' + path;
+    if (!openFiles.some(file => file.key === key)) openFiles.push({ key, project, path, kind: 'diff', root });
+    activeByProject.set(project, key);
+    showView('file');
+    renderFileTabs();
+    renderFileView();
+  }
+
+  function closeFileTab(file) {
+    const siblings = projectFiles();
+    const position = siblings.indexOf(file);
+    const index = openFiles.indexOf(file);
+    if (index >= 0) openFiles.splice(index, 1);
+    editorBuffers.delete(file.key);
+    if (activeByProject.get(file.project) === file.key) {
+      const remaining = projectFiles();
+      const next = remaining[Math.min(position, remaining.length - 1)] || null;
+      if (next) activeByProject.set(file.project, next.key);
+      else activeByProject.delete(file.project);
+    }
+    renderFileTabs();
+    renderFileView();
+  }
+
+  function requestCloseFile(file, anchor) {
+    const buffer = editorBuffers.get(file.key);
+    if (!buffer?.dirty) { closeFileTab(file); return; }
+    openMenu(anchor, [
+      { label: '放弃修改并关闭', danger: true, run: () => closeFileTab(file) },
+      { label: '取消', run: () => {} },
+    ]);
+  }
+
+  function openFileMenu(event, file) {
+    const buffer = editorBuffers.get(file.key);
+    openMenu({ x: event.clientX, y: event.clientY }, [
+      {
+        label: file.kind === 'diff' ? '查看差异' : '在 File 视图打开',
+        run: () => {
+          activeByProject.set(file.project, file.key);
+          showView('file');
+          renderFileTabs();
+          renderFileView();
+        },
+      },
+      ...(file.kind === 'file' ? [
+        { label: '保存修改', hint: 'Ctrl+S', disabled: !buffer?.dirty, run: () => void saveEditorFile(file) },
+        { label: '查看 Git 差异', run: () => openDiffTab(file.path, file.root) },
+        { label: '添加到附件', run: () => void addProjectAttachment(file.project, file.path, file.root) },
+      ] : []),
+      { label: '插入文件路径', run: () => insertFileReference(file.project, file.root, file.path) },
+      copyPathItem(file.project, file.root, file.path, false),
+      copyPathItem(file.project, file.root, file.path, true),
+      '-',
+      { label: '关闭标签', run: () => requestCloseFile(file, fileTabs) },
+    ]);
+  }
+
+  function updateTabDirty(file) {
+    const tab = [...fileTabs.children].find(node => node.dataset.key === file.key);
+    if (!tab) return;
+    const buffer = editorBuffers.get(file.key);
+    let dot = tab.querySelector('.ft-dirty');
+    if (buffer?.dirty && !dot) {
+      dot = Object.assign(document.createElement('span'), { className: 'ft-dirty', title: '有未保存的修改' });
+      tab.insertBefore(dot, tab.querySelector('.ft-close'));
+    } else if (!buffer?.dirty && dot) {
+      dot.remove();
+    }
+  }
+
+  // Tabs keep the order of `openFiles`; moving the entry is enough to reorder
+  // the visible tabs of the current project.
+  function reorderFileTab(fromKey, toKey, after) {
+    if (fromKey === toKey) return;
+    const fromIndex = openFiles.findIndex(item => item.key === fromKey);
+    if (fromIndex < 0) return;
+    const [from] = openFiles.splice(fromIndex, 1);
+    let targetIndex = openFiles.findIndex(item => item.key === toKey);
+    if (targetIndex < 0) {
+      openFiles.splice(fromIndex, 0, from);
+      return;
+    }
+    if (after) targetIndex += 1;
+    openFiles.splice(targetIndex, 0, from);
+    renderFileTabs();
+  }
+
+  function renderFileTabs() {
+    const files = projectFiles();
+    const key = activeFileKey();
+    fileTabs.replaceChildren(...files.map(file => {
+      const tab = Object.assign(document.createElement('div'), {
+        className: 'file-tab', draggable: true, tabIndex: 0, title: (file.root === 'remote' ? '远程 · ' : '') + file.path,
+      });
+      tab.dataset.key = file.key;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', String(file.key === key));
+      tab.append(icon(file.kind === 'diff' ? 'git' : 'file'),
+        Object.assign(document.createElement('span'), { className: 'ft-name', textContent: file.path.split('/').at(-1) }));
+      if (file.root === 'remote') tab.append(Object.assign(document.createElement('span'), { className: 'ft-root', textContent: '远程', title: '远程目录' }));
+      if (editorBuffers.get(file.key)?.dirty) tab.append(Object.assign(document.createElement('span'), { className: 'ft-dirty', title: '有未保存的修改' }));
+      const close = Object.assign(document.createElement('button'), { type: 'button', className: 'ft-close', title: '关闭', tabIndex: -1 });
+      close.append(icon('close'));
+      close.onclick = event => { event.stopPropagation(); requestCloseFile(file, close); };
+      tab.append(close);
+      tab.onclick = () => {
+        activeByProject.set(fileProject(), file.key);
+        renderFileTabs();
+        renderFileView();
+      };
+      tab.oncontextmenu = event => { event.preventDefault(); openFileMenu(event, file); };
+      tab.ondragstart = event => {
+        setFileDrag(event, file.project, file.path, file.root);
+        // The extra type lets another tab accept this drag as a reorder.
+        event.dataTransfer.setData('application/x-cc-tab', file.key);
+        event.dataTransfer.effectAllowed = 'copyMove';
+      };
+      tab.ondragover = event => {
+        if (![...(event.dataTransfer?.types || [])].includes('application/x-cc-tab')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        const box = tab.getBoundingClientRect();
+        tab.dataset.drop = event.clientX > box.left + box.width / 2 ? 'after' : 'before';
+      };
+      tab.ondragleave = () => { delete tab.dataset.drop; };
+      tab.ondrop = event => {
+        delete tab.dataset.drop;
+        const fromKey = event.dataTransfer?.getData('application/x-cc-tab');
+        if (!fromKey) return;
+        event.preventDefault();
+        const box = tab.getBoundingClientRect();
+        reorderFileTab(fromKey, file.key, event.clientX > box.left + box.width / 2);
+      };
+      tab.ondragend = () => {
+        for (const node of fileTabs.children) delete node.dataset.drop;
+      };
+      tab.onkeydown = event => {
+        if (event.target !== tab) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          tab.click();
+          return;
+        }
+        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+        event.preventDefault();
+        const index = files.indexOf(file);
+        const next = files[(index + (event.key === 'ArrowRight' ? 1 : files.length - 1)) % files.length];
+        activeByProject.set(fileProject(), next.key);
+        renderFileTabs();
+        renderFileView();
+        [...fileTabs.children].find(item => item.getAttribute('aria-selected') === 'true')?.focus();
+      };
+      return tab;
+    }));
+    [...fileTabs.children].find(item => item.getAttribute('aria-selected') === 'true')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  function metaButton(text, run) {
+    return Object.assign(document.createElement('button'), { type: 'button', textContent: text, onclick: run });
+  }
+
+  function previewNote(text, error = false) {
+    const node = Object.assign(document.createElement('div'), { className: 'file-note', textContent: text });
+    if (error) node.dataset.error = 'true';
+    return node;
+  }
+
+  function sizeText(size) {
+    return size >= 1e6 ? (size / 1e6).toFixed(1) + ' MB' : size >= 1000 ? Math.round(size / 1000) + ' kB' : size + ' B';
+  }
+
+  function fullFilePath(file) {
+    if (file.root === 'remote') {
+      const directory = remoteInfo.get(file.project)?.remote?.directory;
+      return '远程 · ' + (directory ? directory.replace(/\/+$/, '') + '/' + file.path : file.path);
+    }
+    return file.project + '/' + file.path;
+  }
+
+  // Breadcrumb: dim leading directories, emphasize the file name (VS Code style).
+  function fillFileMetaPath(label, file) {
+    const full = fullFilePath(file);
+    const name = file.path.split('/').at(-1);
+    const dir = full.endsWith(name) ? full.slice(0, -name.length) : '';
+    label.replaceChildren();
+    label.title = full;
+    if (dir) {
+      label.append(
+        Object.assign(document.createElement('span'), { className: 'dir', textContent: dir.replace(/[\\/]$/, '') }),
+        Object.assign(document.createElement('span'), { className: 'sep', textContent: '›' }),
+      );
+    }
+    label.append(Object.assign(document.createElement('strong'), { className: 'name', textContent: name }));
+  }
+
+  // Remote bindings load asynchronously; update the label in place instead of rebuilding the editor.
+  function refreshFileMetaPath() {
+    const label = filePreview.querySelector('.file-meta .path');
+    const file = activeFileEntry();
+    if (!label || !file || file.kind === 'diff') return;
+    fillFileMetaPath(label, file);
+  }
+
+  async function loadFile(file) {
+    const cached = fileContents.get(file.key);
+    if (cached) return cached;
+    fileContents.set(file.key, { loading: true });
+    if (activeFileKey() === file.key) renderFileView();
+    try {
+      const mime = mediaMime(file.path);
+      const result = await call('read_project_file', mime
+        ? { project: file.project, path: file.path, root: file.root, media: true }
+        : { project: file.project, path: file.path, root: file.root });
+      if (mime) {
+        const bytes = Uint8Array.from(atob(result.data), char => char.charCodeAt(0));
+        result.mediaUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+        result.mediaMime = mime;
+        delete result.data;
+      }
+      fileContents.set(file.key, { data: result, at: Date.now() });
+    } catch (error) {
+      fileContents.set(file.key, { error: error.message });
+    }
+    if (activeFileKey() === file.key) renderFileView();
+  }
+
+  async function loadDiff(file) {
+    const cached = fileDiffs.get(file.key);
+    if (cached) return cached;
+    fileDiffs.set(file.key, { loading: true });
+    if (activeFileKey() === file.key) renderFileView();
+    try {
+      const result = await call('git_diff', { project: file.project, file: file.path, root: file.root });
+      fileDiffs.set(file.key, { result, at: Date.now() });
+    } catch (error) {
+      fileDiffs.set(file.key, { error: error.message });
+    }
+    if (activeFileKey() === file.key) renderFileView();
+  }
+
+  function renderFileView() {
+    const file = activeFileEntry();
+    delete filePreview.dataset.media;
+    if (!file) {
+      delete filePreview.dataset.editor;
+      setFileStatus([], []);
+      filePreview.replaceChildren(Object.assign(document.createElement('div'), {
+        className: 'file-empty',
+        textContent: fileProject() ? '在右侧文件树里点一个文件，它会在 File 视图打开；也可以把文件拖进下面的输入框。' : '先选择一个项目，再从右侧文件树打开文件。',
+      }));
+      return;
+    }
+    if (file.kind === 'diff') { renderDiffView(file); return; }
+    const cached = fileContents.get(file.key);
+    if (!cached || cached.loading) {
+      delete filePreview.dataset.editor;
+      setFileStatus([rootName(file.root), fileLanguage(file.path)], ['读取中…']);
+      filePreview.replaceChildren(previewNote('正在读取 ' + file.path + '…'));
+      void loadFile(file);
+      return;
+    }
+    if (cached.error) {
+      delete filePreview.dataset.editor;
+      setFileStatus([rootName(file.root), fileLanguage(file.path)], ['读取失败']);
+      const retry = metaButton('重试', () => { forgetFile(file.key); renderFileView(); });
+      filePreview.replaceChildren(previewNote(cached.error, true), retry);
+      return;
+    }
+    renderTextFile(file, cached.data);
+  }
+
+  function renderMediaFile(file, data) {
+    delete filePreview.dataset.editor;
+    filePreview.dataset.media = 'true';
+    const mime = data.mediaMime || mediaMime(file.path);
+    const stage = document.createElement('div');
+    stage.className = 'file-media';
+    let node;
+    if (mime.startsWith('image/')) {
+      node = Object.assign(document.createElement('img'), { alt: file.path.split('/').at(-1), src: data.mediaUrl });
+    } else if (mime.startsWith('audio/')) {
+      node = Object.assign(document.createElement('audio'), { controls: true, preload: 'metadata', src: data.mediaUrl });
+    } else {
+      node = Object.assign(document.createElement('video'), {
+        controls: true, preload: 'metadata', playsInline: true, src: data.mediaUrl,
+      });
+    }
+    stage.append(node);
+    const actions = [];
+    if (data.size <= 5_000_000) {
+      actions.push({ label: '添加为附件', run: () => void addProjectAttachment(file.project, file.path, file.root) });
+    }
+    actions.push(
+      { label: '插入路径', run: () => insertFileReference(file.project, file.root, file.path) },
+      copyPathItem(file.project, file.root, file.path, false),
+      copyPathItem(file.project, file.root, file.path, true),
+      { label: '在浏览器中打开', run: () => window.open(data.mediaUrl, '_blank', 'noopener') },
+      '-',
+      { label: '重新读取', run: () => { forgetFile(file.key); renderFileView(); } },
+    );
+    const meta = fileMetaRow(file, [fileSizeChip(data), fileMoreButton(actions)].filter(Boolean));
+    filePreview.replaceChildren(meta, stage);
+    setFileStatus(
+      [rootName(file.root), mediaLabel(mime), sizeText(data.size)],
+      ['只读'],
+    );
+  }
+
+  function renderTextFile(file, data) {
+    if (data.mediaUrl) { renderMediaFile(file, data); return; }
+    const editable = typeof data.text === 'string' && !data.binary && data.editable !== false;
+    if (editable) { renderEditor(file, data); return; }
+
+    delete filePreview.dataset.editor;
+    const code = document.createElement('pre');
+    code.className = 'file-code';
+    if (typeof data.text === 'string') {
+      const lines = data.text.split('\n');
+      const fragment = document.createDocumentFragment();
+      for (let index = 0; index < lines.length; index++) {
+        const line = document.createElement('span');
+        line.className = 'line';
+        line.dataset.line = String(index + 1);
+        line.textContent = lines[index] || '​';
+        fragment.append(line);
+      }
+      code.append(fragment);
+    }
+    const reload = () => {
+      forgetFile(file.key);
+      editorBuffers.delete(file.key);
+      renderFileView();
+    };
+    const toggleWrap = () => { code.dataset.wrap = String(code.dataset.wrap !== 'true'); };
+    const actions = [
+      { label: '添加为附件', run: () => void addProjectAttachment(file.project, file.path, file.root) },
+      { label: '插入路径', run: () => insertFileReference(file.project, file.root, file.path) },
+      copyPathItem(file.project, file.root, file.path, false),
+      copyPathItem(file.project, file.root, file.path, true),
+    ];
+    if (!data.binary) {
+      actions.push(
+        { label: '复制内容', run: () => copyText(data.text || '').then(() => tell('已复制文件内容'), fail) },
+        { label: '自动换行', checked: code.dataset.wrap === 'true', run: toggleWrap },
+      );
+    }
+    actions.push('-', { label: '重新读取', run: reload });
+    const meta = fileMetaRow(file, [fileSizeChip(data), fileMoreButton(actions)].filter(Boolean));
+    if (data.binary) {
+      filePreview.replaceChildren(meta, previewNote('这是二进制文件，不支持预览；可以拖进输入框或添加为附件。'));
+      setFileStatus([rootName(file.root), '二进制', sizeText(data.size)], ['只读']);
+      return;
+    }
+    filePreview.replaceChildren(meta, code);
+    if (data.clipped) filePreview.append(previewNote('文件较大，只显示前 400,000 个字符。可以用 @引用 或添加到附件把完整文件交给 agent。'));
+    setFileStatus(
+      [rootName(file.root), fileLanguage(file.path), sizeText(data.size)],
+      ['UTF-8', data.eol === 'crlf' ? 'CRLF' : 'LF', data.bom ? 'BOM' : '', '只读'],
+    );
+  }
+
+  // ---- 内置编辑器（CodeMirror，失败时退回 textarea） ----
+  function codeMirrorMode(path) {
+    const ext = path.split('/').at(-1).split('.').at(-1).toLowerCase();
+    return {
+      js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'javascript', ts: 'javascript', tsx: 'javascript', json: 'javascript',
+      html: 'htmlmixed', htm: 'htmlmixed', vue: 'htmlmixed', css: 'css', scss: 'css', less: 'css',
+      md: 'markdown', markdown: 'markdown', py: 'python', pyw: 'python',
+      sh: 'shell', bash: 'shell', zsh: 'shell', ps1: 'powershell', psm1: 'powershell',
+      yml: 'yaml', yaml: 'yaml', sql: 'sql', go: 'go', rs: 'rust',
+      diff: 'diff', patch: 'diff', dockerfile: 'dockerfile', ini: 'properties', conf: 'properties', properties: 'properties', toml: 'toml',
+      xml: 'xml', svg: 'xml', plist: 'xml',
+    }[ext] || null;
+  }
+
+  function editorBuffer(file, data) {
+    let buffer = editorBuffers.get(file.key);
+    if (!buffer) {
+      buffer = { text: data.text, savedText: data.text, data, dirty: false, conflict: null, wrap: false, saving: false, ui: null, view: null };
+      editorBuffers.set(file.key, buffer);
+    } else {
+      buffer.data = data;
+    }
+    return buffer;
+  }
+
+  function updateEditorUI(file) {
+    const buffer = editorBuffers.get(file.key);
+    if (!buffer) return;
+    if (buffer.ui?.dirtyEl) buffer.ui.dirtyEl.textContent = buffer.dirty ? '未保存' : '';
+    if (buffer.ui?.statusDirty) {
+      buffer.ui.statusDirty.textContent = buffer.dirty ? '未保存' : '';
+      buffer.ui.statusDirty.hidden = !buffer.dirty;
+    }
+    if (buffer.ui?.save) buffer.ui.save.disabled = !buffer.dirty || buffer.saving;
+    updateTabDirty(file);
+  }
+
+  function renderEditorBanner(file) {
+    const buffer = editorBuffers.get(file.key);
+    const banner = buffer?.ui?.banner;
+    if (!banner) return;
+    banner.replaceChildren();
+    if (!buffer.conflict) { banner.hidden = true; return; }
+    banner.hidden = false;
+    const note = document.createElement('div');
+    note.className = 'file-conflict';
+    const missing = Boolean(buffer.conflict.missing);
+    note.append(Object.assign(document.createElement('span'), {
+      textContent: missing ? '文件已在磁盘上被删除或移动。' : '文件已在磁盘上被其他操作修改。',
+    }));
+    if (missing) {
+      note.append(metaButton('重新读取', () => {
+        forgetFile(file.key);
+        editorBuffers.delete(file.key);
+        renderFileView();
+      }));
+    } else {
+      note.append(
+        metaButton('重新加载', () => {
+          forgetFile(file.key);
+          editorBuffers.delete(file.key);
+          renderFileView();
+        }),
+        metaButton('强制保存', () => { buffer.conflict = null; renderEditorBanner(file); void saveEditorFile(file, true); }),
+        metaButton('保留本地修改', () => { buffer.conflict = null; renderEditorBanner(file); }),
+      );
+    }
+    banner.append(note);
+  }
+
+  function renderEditor(file, data) {
+    const buffer = editorBuffer(file, data);
+    const dirty = Object.assign(document.createElement('span'), { className: 'dirty' });
+    const save = metaButton('保存', () => void saveEditorFile(file));
+    save.dataset.primary = 'true';
+    save.title = '保存（Ctrl+S）';
+    const reload = () => {
+      forgetFile(file.key);
+      editorBuffers.delete(file.key);
+      renderFileView();
+    };
+    const actions = [
+      {
+        label: '还原到已保存内容',
+        disabled: !buffer.dirty,
+        run: () => {
+          buffer.text = buffer.savedText;
+          buffer.dirty = false;
+          buffer.conflict = null;
+          buffer.view?.setValue(buffer.text);
+          updateEditorUI(file);
+          renderEditorBanner(file);
+        },
+      },
+      { label: '重新读取', run: reload },
+    ];
+    if (window.CodeMirror) {
+      actions.push({
+        label: '自动换行',
+        checked: Boolean(buffer.wrap),
+        run: () => {
+          buffer.wrap = !buffer.wrap;
+          buffer.view?.setOption('lineWrapping', buffer.wrap);
+        },
+      });
+    }
+    actions.push('-',
+      { label: '添加为附件', run: () => void addProjectAttachment(file.project, file.path, file.root) },
+      { label: '插入路径', run: () => insertFileReference(file.project, file.root, file.path) },
+      copyPathItem(file.project, file.root, file.path, false),
+      copyPathItem(file.project, file.root, file.path, true),
+      { label: '复制内容', run: () => copyText(buffer.view?.getValue() ?? buffer.text).then(() => tell('已复制文件内容'), fail) },
+    );
+    const meta = fileMetaRow(file, [fileSizeChip(data), dirty, save, fileMoreButton(actions)].filter(Boolean));
+
+    const banner = document.createElement('div');
+    banner.className = 'file-banner';
+    banner.hidden = true;
+    const area = document.createElement('div');
+    area.className = 'file-editor';
+    const cursorEl = Object.assign(document.createElement('span'), { className: 'fs-item', textContent: '行 1，列 1' });
+    const statusDirty = Object.assign(document.createElement('span'), { className: 'fs-item dirty', textContent: '', hidden: true });
+    buffer.ui = { dirtyEl: dirty, save, banner, area, cursorEl, statusDirty };
+    filePreview.dataset.editor = 'true';
+    filePreview.replaceChildren(meta, banner, area);
+    setFileStatus(
+      [rootName(file.root), fileLanguage(file.path), sizeText(data.size)],
+      [cursorEl, data.eol === 'crlf' ? 'CRLF' : 'LF', 'UTF-8', data.bom ? 'BOM' : '', statusDirty],
+    );
+    makeCodeEditor(area, file, buffer);
+    updateEditorUI(file);
+    renderEditorBanner(file);
+  }
+
+  function makeCodeEditor(area, file, buffer) {
+    const changed = () => {
+      buffer.text = buffer.view.getValue();
+      buffer.dirty = buffer.text !== buffer.savedText;
+      updateEditorUI(file);
+      renderEditorBanner(file);
+    };
+    if (window.CodeMirror) {
+      const cm = window.CodeMirror(area, {
+        value: buffer.text,
+        mode: codeMirrorMode(file.path),
+        lineNumbers: true,
+        lineWrapping: Boolean(buffer.wrap),
+        styleActiveLine: true,
+        matchBrackets: true,
+        autoCloseBrackets: true,
+        indentUnit: 2,
+        tabSize: 2,
+        viewportMargin: 40,
+        extraKeys: {
+          'Ctrl-S': () => void saveEditorFile(file),
+          'Cmd-S': () => void saveEditorFile(file),
+        },
+      });
+      buffer.view = cm;
+      cm.on('change', changed);
+      const updateCursor = () => {
+        if (!buffer.ui?.cursorEl) return;
+        const pos = cm.getCursor();
+        buffer.ui.cursorEl.textContent = '行 ' + (pos.line + 1) + '，列 ' + (pos.ch + 1);
+      };
+      cm.on('cursorActivity', updateCursor);
+      updateCursor();
+      return;
+    }
+    const textarea = document.createElement('textarea');
+    textarea.value = buffer.text;
+    textarea.spellcheck = false;
+    textarea.setAttribute('aria-label', '编辑 ' + file.path);
+    buffer.view = {
+      getValue: () => textarea.value,
+      setValue: value => { textarea.value = value; },
+      setOption: () => {},
+    };
+    textarea.oninput = changed;
+    textarea.onkeydown = event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        void saveEditorFile(file);
+      }
+    };
+    area.append(textarea);
+  }
+
+  async function saveEditorFile(file, force = false) {
+    const buffer = editorBuffers.get(file.key);
+    if (!buffer || buffer.saving) return;
+    if (!force && !buffer.dirty) return;
+    const data = buffer.data;
+    buffer.saving = true;
+    buffer.text = buffer.view?.getValue() ?? buffer.text;
+    updateEditorUI(file);
+    try {
+      const result = await call('write_project_file', {
+        project: file.project,
+        root: file.root,
+        path: file.path,
+        text: buffer.text,
+        hash: data.hash,
+        eol: data.eol === 'crlf' ? 'crlf' : 'lf',
+        bom: Boolean(data.bom),
+        force: Boolean(force),
+      });
+      if (result?.saved) {
+        buffer.savedText = buffer.text;
+        buffer.dirty = false;
+        buffer.conflict = null;
+        Object.assign(data, { text: buffer.text, hash: result.hash, size: result.size });
+        fileContents.set(file.key, { data, at: Date.now() });
+        tell('已保存：' + (file.root === 'remote' ? '远程 · ' : '') + file.path);
+        invalidateGit(file.project);
+      } else if (result?.conflict) {
+        buffer.conflict = { hash: result.hash };
+        buffer.dirty = true;
+        tell('文件已在磁盘上变化，请选择重新加载或强制保存。');
+      } else if (result?.missing) {
+        buffer.conflict = { missing: true };
+        buffer.dirty = true;
+      }
+    } catch (error) {
+      fail(error);
+    } finally {
+      buffer.saving = false;
+      updateEditorUI(file);
+      renderEditorBanner(file);
+    }
+  }
+
+  function renderDiffView(file) {
+    delete filePreview.dataset.editor;
+    const cached = fileDiffs.get(file.key);
+    const reload = { label: '重新读取', run: () => { fileDiffs.delete(file.key); renderFileView(); } };
+    const meta = fileMetaRow(file, [fileMoreButton([reload])]);
+    if (!cached || cached.loading) {
+      setFileStatus([rootName(file.root), 'Git 差异'], ['读取中…']);
+      filePreview.replaceChildren(meta, previewNote('正在读取差异…'));
+      void loadDiff(file);
+      return;
+    }
+    if (cached.error) {
+      setFileStatus([rootName(file.root), 'Git 差异'], ['读取失败']);
+      filePreview.replaceChildren(meta, previewNote(cached.error, true));
+      return;
+    }
+    const body = Object.assign(document.createElement('div'), { className: 'diffview' });
+    body.style.padding = '0 14px';
+    const blocks = diffBlocks(cached.result);
+    if (blocks.length) body.append(...blocks);
+    else body.append(previewNote(cached.result.note || '这个文件没有可显示的文本差异。'));
+    setFileStatus([rootName(file.root), 'Git 差异', file.path.split('/').at(-1)], ['只读']);
+    filePreview.replaceChildren(meta, body);
+  }
+
+  // Dragging selected lines out of the File view attaches them as context.
+  // CodeMirror edits through a textarea, so its selection is read from the
+  // editor instance instead of document.getSelection().
+  filePreview.addEventListener('dragstart', event => {
+    if (!event.dataTransfer) return;
+    const file = activeFileEntry();
+    if (!file) return;
+    const wrapper = event.target instanceof Element ? event.target.closest('.CodeMirror') : null;
+    const cm = wrapper?.CodeMirror;
+    let text = '';
+    let start = 0;
+    let end = 0;
+    if (cm) {
+      text = cm.getSelection();
+      const ranges = cm.listSelections();
+      if (ranges.length) {
+        const lines = ranges.flatMap(range => [range.anchor.line, range.head.line]);
+        start = Math.min(...lines) + 1;
+        end = Math.max(...lines) + 1;
+      }
+    } else {
+      const selection = document.getSelection();
+      if (!selection || selection.isCollapsed || !selection.rangeCount) return;
+      if (!filePreview.contains(selection.anchorNode) || !filePreview.contains(selection.focusNode)) return;
+      text = selection.toString();
+      const range = selection.getRangeAt(0);
+      const lineOf = node => {
+        const element = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+        return Number(element?.closest?.('.line')?.dataset.line) || 0;
+      };
+      start = lineOf(range.startContainer);
+      end = lineOf(range.endContainer) || start;
+      if (start && end < start) [start, end] = [end, start];
+    }
+    if (!text.trim()) return;
+    event.dataTransfer.setData('application/x-cc-selection', JSON.stringify({
+      project: file.project, root: file.root, path: file.path, kind: file.kind, start, end, text,
+    }));
+    // Targets that do not know the custom type (terminal, outside apps)
+    // still receive the plain selected text.
+    event.dataTransfer.setData('text/plain', text);
+    // CodeMirror sets copyMove for editable selections; force copy so the
+    // source text is never cut out of the editor.
+    event.dataTransfer.effectAllowed = 'copy';
+  });
+
+  // ---- 右侧文件树 ----
+  function treeNote(text, error = false) {
+    const node = Object.assign(document.createElement('div'), { className: 'ftree-note', textContent: text });
+    if (error) node.dataset.error = 'true';
+    return node;
+  }
+
+  function treeIndentNote(text, depth, error = false) {
+    const node = treeNote(text, error);
+    node.style.paddingInlineStart = (10 + depth * 13) + 'px';
+    return node;
+  }
+
+  function treeCacheFor(project, root) {
+    const key = rootKey(project, root);
+    let cache = treeCache.get(key);
+    if (!cache) treeCache.set(key, cache = new Map());
+    return cache;
+  }
+
+  function expandedFor(project, root) {
+    const key = rootKey(project, root);
+    let expanded = treeExpanded.get(key);
+    // The '' entry stands for the project-name root row; new roots start expanded.
+    if (!expanded) treeExpanded.set(key, expanded = new Set(['']));
+    return expanded;
+  }
+
+  // Directory loads that finish quickly should not flash a loading note. The
+  // note only appears if a request is still pending after this delay (the
+  // first remote call has to open the SSH channel; later ones are fast).
+  const TREE_LOADING_DELAY = 220;
+  let treeLoadingTimer = 0;
+  function scheduleTreeLoadingRerender() {
+    if (treeLoadingTimer) return;
+    treeLoadingTimer = setTimeout(() => {
+      treeLoadingTimer = 0;
+      if (treeProject) renderFilesTree();
+    }, TREE_LOADING_DELAY);
+  }
+  function treeLoadingLongEnough(node) {
+    return !node?.at || Date.now() - node.at >= TREE_LOADING_DELAY;
+  }
+
+  function loadTree(project, root, path, force = false) {
+    const cache = treeCacheFor(project, root);
+    const cached = cache.get(path);
+    if (cached?.promise && !force) return cached.promise;
+    if (cached && !force && !cached.error) return Promise.resolve(cached);
+    const promise = call('list_dir', { project, path, root }).then(result => {
+      const node = { entries: result.entries || [], truncated: Boolean(result.truncated), error: '' };
+      cache.set(path, node);
+      return node;
+    }, error => {
+      const node = { entries: [], truncated: false, error: error.message };
+      cache.set(path, node);
+      return node;
+    });
+    cache.set(path, { entries: [], truncated: false, error: '', promise, at: Date.now() });
+    return promise;
+  }
+
+  async function toggleTreeDir(project, root, path) {
+    const expanded = expandedFor(project, root);
+    if (expanded.has(path)) {
+      expanded.delete(path);
+      renderFilesTree();
+      return;
+    }
+    expanded.add(path);
+    renderFilesTree();
+    if (!treeCacheFor(project, root).has(path)) {
+      await loadTree(project, root, path);
+      if (treeProject === project) renderFilesTree();
+    }
+  }
+
+  // ---- 文件树操作：新建、重命名、删除、复制路径 ----
+  function absolutePath(project, root, path) {
+    if (root === 'remote') {
+      const directory = remoteOf(project)?.directory || '';
+      const base = directory.replace(/\/+$/, '');
+      return path ? base + '/' + path : base;
+    }
+    const base = project.replace(/[\\/]+$/, '');
+    const sep = base.includes('\\') ? '\\' : '/';
+    return path ? base + sep + path.split('/').join(sep) : base;
+  }
+
+  function forgetTreeRoot(project, root) {
+    treeCache.delete(rootKey(project, root));
+    gitStatusCache.delete(rootKey(project, root));
+    gitTreeCache.delete(rootKey(project, root));
+  }
+
+  function refreshTreeRoot(project, root) {
+    forgetTreeRoot(project, root);
+    if (fileProject() !== project) return;
+    renderFilesTree();
+    if (filesTab === 'git' && !filesCollapsed) void loadGitPanel();
+  }
+
+  function startTreeEdit(mode, root, parent) {
+    const project = fileProject();
+    if (!project) { tell('请先选择一个项目。'); return; }
+    if (root === 'remote' && !remoteOf(project)) { tell('这个项目还没有绑定远程目录。'); return; }
+    treeEdit = { project, root, mode, parent: parent || '', from: '', value: '', caret: 0, pristine: true, wantsFocus: true, busy: false };
+    const expanded = expandedFor(project, root);
+    expanded.add('');
+    if (parent) expanded.add(parent);
+    filesCollapsed = false;
+    renderFilesPanel();
+    setFilesTab('files');
+    if (!treeCacheFor(project, root).has('')) void loadTree(project, root, '');
+    if (parent && !treeCacheFor(project, root).has(parent)) void loadTree(project, root, parent);
+    renderFilesTree();
+  }
+
+  function startTreeRename(project, root, entry) {
+    treeEdit = {
+      project, root, mode: 'rename',
+      parent: entry.path.includes('/') ? entry.path.slice(0, entry.path.lastIndexOf('/')) : '',
+      from: entry.path, value: entry.name, caret: entry.name.length, pristine: true, wantsFocus: true, busy: false,
+    };
+    renderFilesTree();
+  }
+
+  function cancelTreeEdit() {
+    if (!treeEdit) return;
+    treeEdit = null;
+    renderFilesTree();
+  }
+
+  async function finishTreeEdit(rawValue) {
+    const edit = treeEdit;
+    if (!edit || edit.busy) return;
+    const name = String(rawValue ?? edit.value).trim();
+    if (!name || name === '.' || name === '..' || /[\\/\0]/.test(name)) {
+      tell('名称不能为空，也不能包含斜杠。');
+      edit.pristine = false;
+      edit.wantsFocus = true;
+      renderFilesTree();
+      return;
+    }
+    const { project, root } = edit;
+    const target = edit.mode === 'rename'
+      ? (edit.from.includes('/') ? edit.from.slice(0, edit.from.lastIndexOf('/') + 1) : '') + name
+      : (edit.parent ? edit.parent + '/' + name : name);
+    if (edit.mode === 'rename' && target === edit.from) { treeEdit = null; renderFilesTree(); return; }
+    edit.busy = true;
+    try {
+      if (edit.mode === 'rename') {
+        await call('rename_project_path', { project, from: edit.from, to: target, root });
+        renameOpenTabs(project, root, edit.from, target);
+        tell('已重命名为 ' + target);
+      } else {
+        await call(edit.mode === 'folder' ? 'create_project_dir' : 'create_project_file', { project, path: target, root });
+        tell('已创建 ' + target);
+      }
+      const current = treeEdit === edit;
+      if (current) treeEdit = null;
+      if (edit.parent) expandedFor(project, root).add(edit.parent);
+      if (edit.mode === 'rename') {
+        const expanded = expandedFor(project, root);
+        for (const path of [...expanded]) {
+          if (path !== edit.from && !path.startsWith(edit.from + '/')) continue;
+          expanded.delete(path);
+          expanded.add(target + path.slice(edit.from.length));
+        }
+      }
+      forgetTreeRoot(project, root);
+      if (fileProject() === project) {
+        renderFilesTree();
+        if (filesTab === 'git' && !filesCollapsed) void loadGitPanel();
+        if (current && edit.mode === 'file') openFileTab(target, root);
+      }
+    } catch (error) {
+      edit.busy = false;
+      edit.pristine = false;
+      edit.wantsFocus = true;
+      fail(error);
+      renderFilesTree();
+    }
+  }
+
+  function renameOpenTabs(project, root, from, to) {
+    let touched = false;
+    for (const file of openFiles) {
+      if (file.project !== project || file.root !== root) continue;
+      if (file.path !== from && !file.path.startsWith(from + '/')) continue;
+      const nextPath = to + file.path.slice(from.length);
+      const oldKey = file.key;
+      file.path = nextPath;
+      file.key = file.kind + ':' + project + ':' + root + ':' + nextPath;
+      if (file.key === oldKey) continue;
+      if (activeByProject.get(project) === oldKey) activeByProject.set(project, file.key);
+      const buffer = editorBuffers.get(oldKey);
+      if (buffer) { editorBuffers.delete(oldKey); editorBuffers.set(file.key, buffer); }
+      forgetFile(oldKey);
+      fileDiffs.delete(oldKey);
+      touched = true;
+    }
+    if (touched) { renderFileTabs(); if (view === 'file') renderFileView(); }
+  }
+
+  function closeOpenTabs(project, root, path) {
+    const doomed = openFiles.filter(file => file.project === project && file.root === root &&
+      (file.path === path || file.path.startsWith(path + '/')));
+    if (!doomed.length) return;
+    for (const file of doomed) {
+      const index = openFiles.indexOf(file);
+      if (index >= 0) openFiles.splice(index, 1);
+      editorBuffers.delete(file.key);
+      forgetFile(file.key);
+      fileDiffs.delete(file.key);
+    }
+    const wanted = activeByProject.get(project);
+    if (!openFiles.some(file => file.project === project && file.key === wanted)) {
+      const next = openFiles.find(file => file.project === project);
+      if (next) activeByProject.set(project, next.key);
+      else activeByProject.delete(project);
+    }
+    renderFileTabs();
+    if (view === 'file') renderFileView();
+  }
+
+  async function deleteTreeEntry(project, root, entry) {
+    try {
+      await call('delete_project_path', { project, path: entry.path, root });
+      closeOpenTabs(project, root, entry.path);
+      const expanded = expandedFor(project, root);
+      for (const path of [...expanded]) {
+        if (path === entry.path || path.startsWith(entry.path + '/')) expanded.delete(path);
+      }
+      forgetTreeRoot(project, root);
+      if (fileProject() === project) {
+        renderFilesTree();
+        if (filesTab === 'git' && !filesCollapsed) void loadGitPanel();
+      }
+      tell('已删除 ' + entry.path);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  async function revealTreePath(project, path) {
+    try {
+      await call('reveal_project_path', { project, path });
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  function copyPathItem(project, root, path, absolute) {
+    const value = absolute ? absolutePath(project, root, path) : path;
+    return {
+      label: absolute ? '复制绝对路径' : '复制相对路径',
+      run: () => copyText(value).then(() => tell('已复制：' + value), fail),
+    };
+  }
+
+  function openTreeEntryMenu(project, root, entry, event) {
+    const items = [];
+    if (entry.dir) {
+      items.push(
+        { label: '新建文件', run: () => startTreeEdit('file', root, entry.path) },
+        { label: '新建文件夹', run: () => startTreeEdit('folder', root, entry.path) },
+        '-',
+      );
+    } else {
+      items.push(
+        { label: '在 File 视图打开', run: () => openFileTab(entry.path, root) },
+        { label: '插入文件路径', run: () => insertFileReference(project, root, entry.path) },
+        { label: '添加到附件', run: () => void addProjectAttachment(project, entry.path, root) },
+        { label: '查看 Git 差异', run: () => openDiffTab(entry.path, root) },
+        '-',
+      );
+    }
+    items.push(
+      { label: '重命名', run: () => startTreeRename(project, root, entry) },
+      { label: '删除', danger: true, confirm: '再点一次确认删除', run: () => void deleteTreeEntry(project, root, entry) },
+      '-',
+      copyPathItem(project, root, entry.path, false),
+      copyPathItem(project, root, entry.path, true),
+    );
+    if (root === 'local') items.push('-', { label: '在资源管理器中显示', run: () => void revealTreePath(project, entry.path) });
+    openMenu({ x: event.clientX, y: event.clientY }, items);
+  }
+
+  function openTreeRootMenu(project, root, event) {
+    const items = [
+      { label: '新建文件', run: () => startTreeEdit('file', root, '') },
+      { label: '新建文件夹', run: () => startTreeEdit('folder', root, '') },
+      '-',
+      copyPathItem(project, root, '', true),
+    ];
+    if (root === 'local') items.push({ label: '在资源管理器中显示', run: () => void revealTreePath(project, '') });
+    items.push('-', { label: '刷新', run: () => refreshTreeRoot(project, root) });
+    openMenu({ x: event.clientX, y: event.clientY }, items);
+  }
+
+  const statusNames = { M: '修改', A: '新增', D: '删除', R: '重命名', C: '复制', U: '未跟踪', T: '类型变化' };
+  function statusLetter(status) {
+    if (!status) return '';
+    if (status === '??' || status === '?') return 'U';
+    const first = status[0];
+    const second = status[1];
+    if (first && first !== ' ' && first !== '?') return first;
+    return second && second !== ' ' ? second : '';
+  }
+  function statusClass(letter) { return 'gs-' + (/^[MADURC?]$/.test(letter) ? letter : 'M'); }
+  function statusLabel(status) {
+    const letter = statusLetter(status);
+    return (statusNames[letter] || '变更') + (status ? ' · ' + status : '');
+  }
+
+  function treeEditRow(project, root, depth) {
+    const edit = treeEdit;
+    const row = document.createElement('div');
+    row.className = 'ftree-edit';
+    row.style.paddingInlineStart = (6 + depth * 13) + 'px';
+    row.append(icon(edit.mode === 'folder' ? 'folder' : 'file'));
+    const input = Object.assign(document.createElement('input'), { type: 'text', spellcheck: false });
+    input.value = edit.value;
+    input.setAttribute('aria-label', edit.mode === 'rename' ? '新名称' : edit.mode === 'folder' ? '新建文件夹名称' : '新建文件名称');
+    const remember = () => {
+      if (treeEdit !== edit) return;
+      edit.value = input.value;
+      edit.caret = input.selectionStart ?? input.value.length;
+    };
+    input.oninput = () => { remember(); edit.pristine = false; };
+    input.onkeydown = event => {
+      if (event.isComposing) return;
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        remember();
+        edit.wantsFocus = false;
+        void finishTreeEdit(input.value);
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        cancelTreeEdit();
+      }
+    };
+    input.onblur = () => {
+      if (treeEdit !== edit || treeEditRendering) return;
+      remember();
+      edit.wantsFocus = false;
+      void finishTreeEdit(input.value);
+    };
+    row.append(input);
+    requestAnimationFrame(() => {
+      if (treeEdit !== edit || !edit.wantsFocus || !row.isConnected) return;
+      input.focus();
+      if (edit.pristine) input.select();
+      else input.setSelectionRange(edit.caret, edit.caret);
+      input.scrollIntoView({ block: 'nearest' });
+    });
+    return row;
+  }
+
+  function treeRootRow(project, root, expanded) {
+    const info = remoteInfo.get(project);
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'ftree-row ftree-root';
+    row.dataset.root = root;
+    row.setAttribute('aria-expanded', String(expanded.has('')));
+    row.title = root === 'remote'
+      ? '远程：' + (info?.label || '') + (info?.remote?.directory ? ' · ' + info.remote.directory : '')
+      : '本地：' + project;
+    const chevron = icon('right');
+    chevron.classList.add('chev');
+    row.append(chevron, icon('folder'),
+      Object.assign(document.createElement('span'), { className: 'ftree-name', textContent: rootDirectoryName(project, root) }),
+      Object.assign(document.createElement('span'), { className: 'rootbadge', textContent: rootName(root) }));
+    row.onclick = () => {
+      if (expanded.has('')) expanded.delete('');
+      else expanded.add('');
+      renderFilesTree();
+    };
+    row.oncontextmenu = event => {
+      event.preventDefault();
+      openTreeRootMenu(project, root, event);
+    };
+    return row;
+  }
+
+  function treeRow(project, root, entry, depth) {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'ftree-row';
+    row.style.paddingInlineStart = (6 + depth * 13) + 'px';
+    row.dataset.dir = String(entry.dir);
+    row.dataset.root = root;
+    row.draggable = !entry.dir;
+    row.title = entry.path;
+    if (entry.dir) {
+      const chevron = icon('right');
+      chevron.classList.add('chev');
+      row.append(chevron);
+      row.setAttribute('aria-expanded', String(expandedFor(project, root).has(entry.path)));
+      row.setAttribute('aria-level', String(depth + 1));
+    }
+    row.append(icon(entry.dir ? 'folder' : 'file'),
+      Object.assign(document.createElement('span'), { className: 'ftree-name', textContent: entry.name }));
+    const gitEntry = gitTreeCache.get(rootKey(project, root));
+    if (!entry.dir && gitEntry?.map?.has(entry.path)) {
+      const status = gitEntry.map.get(entry.path);
+      const letter = statusLetter(status);
+      if (letter) row.append(Object.assign(document.createElement('span'), {
+        className: 'gstat ' + statusClass(letter), textContent: letter, title: statusLabel(status),
+      }));
+    } else if (entry.dir && gitEntry?.dirs?.has(entry.path.replace(/\/$/, ''))) {
+      row.append(Object.assign(document.createElement('span'), { className: 'gstat gs-dir', textContent: '•', title: '包含改动' }));
+    }
+    const active = activeFileEntry();
+    if (!entry.dir && active?.project === project && active?.root === root && active?.path === entry.path) row.setAttribute('aria-current', 'true');
+    row.onclick = () => {
+      if (entry.dir) void toggleTreeDir(project, root, entry.path);
+      else openFileTab(entry.path, root);
+    };
+    row.ondragstart = event => setFileDrag(event, project, entry.path, root, entry.dir);
+    row.oncontextmenu = event => {
+      event.preventDefault();
+      openTreeEntryMenu(project, root, entry, event);
+    };
+    return row;
+  }
+
+  function renderFilesTree() {
+    const project = treeProject;
+    const container = $('files-tree');
+    container.setAttribute('aria-label', project ? base(project) + ' 的文件' : '项目文件');
+    if (!project) {
+      container.replaceChildren(treeNote('先选择一个项目。'));
+      return;
+    }
+    const info = remoteInfo.get(project);
+    const roots = ['local'];
+    if (remoteOf(project)) roots.push('remote');
+    const fragment = document.createDocumentFragment();
+    for (const root of roots) {
+      const group = document.createElement('div');
+      group.className = 'ftree-group';
+      group.dataset.root = root;
+      const expanded = expandedFor(project, root);
+      group.append(treeRootRow(project, root, expanded));
+      if (!expanded.has('')) { fragment.append(group); continue; }
+      if (root === 'remote' && info?.loading) {
+        group.append(treeIndentNote('正在读取远程文件…', 1));
+        fragment.append(group);
+        continue;
+      }
+      const cache = treeCacheFor(project, root);
+      if (!gitTreeCache.has(rootKey(project, root))) void loadTreeGit(project, root);
+      if (!cache.has('')) {
+        void loadTree(project, root, '').then(() => { if (treeProject === project) renderFilesTree(); });
+        if (treeLoadingLongEnough(cache.get(''))) group.append(treeIndentNote('正在读取' + rootName(root) + '文件…', 1));
+        else scheduleTreeLoadingRerender();
+        fragment.append(group);
+        continue;
+      }
+      const missing = [...expanded].filter(path => path && !cache.has(path));
+      if (missing.length) {
+        void Promise.all(missing.map(path => loadTree(project, root, path))).then(() => { if (treeProject === project) renderFilesTree(); });
+      }
+      const editing = treeEdit && treeEdit.project === project && treeEdit.root === root ? treeEdit : null;
+      const walk = (path, depth) => {
+        if (editing && editing.mode !== 'rename' && editing.parent === path) group.append(treeEditRow(project, root, depth));
+        const node = cache.get(path);
+        if (!node) return;
+        if (node.promise) {
+          if (treeLoadingLongEnough(node)) group.append(treeIndentNote('正在读取…', depth));
+          else scheduleTreeLoadingRerender();
+          return;
+        }
+        if (node.error) { group.append(treeIndentNote(node.error, depth, true)); return; }
+        if (!node.entries.length) { group.append(treeIndentNote('空文件夹', depth)); return; }
+        for (const entry of node.entries) {
+          if (editing && editing.mode === 'rename' && editing.from === entry.path) {
+            group.append(treeEditRow(project, root, depth));
+            continue;
+          }
+          group.append(treeRow(project, root, entry, depth));
+          if (entry.dir && expanded.has(entry.path)) walk(entry.path, depth + 1);
+        }
+        if (node.truncated) group.append(treeIndentNote('只显示前 2000 项', depth));
+      };
+      walk('', 1);
+      fragment.append(group);
+    }
+    treeEditRendering = true;
+    container.replaceChildren(fragment);
+    treeEditRendering = false;
+  }
+
+  // ---- Git 状态（文件树标记 + 右侧 Git 面板共用一次请求） ----
+  function fetchGitStatus(project, root, force = false) {
+    const key = rootKey(project, root);
+    const cached = gitStatusCache.get(key);
+    if (!force && cached) {
+      if (cached.promise) return cached.promise;
+      if (cached.data && Date.now() - cached.at < 4000) return Promise.resolve(cached.data);
+    }
+    const entry = { at: 0, data: null, promise: null };
+    entry.promise = call('git_status', { project, root }).then(result => {
+      entry.data = result;
+      entry.at = Date.now();
+      entry.promise = null;
+      return result;
+    }, error => {
+      entry.promise = null;
+      throw error;
+    });
+    gitStatusCache.set(key, entry);
+    return entry.promise;
+  }
+
+  function treeGitFromResult(result) {
+    const prefix = result.prefix || '';
+    const map = new Map();
+    const dirs = new Set();
+    for (const item of result.files || []) {
+      let rel = item.name;
+      if (prefix) {
+        if (item.name === prefix) continue;
+        if (!item.name.startsWith(prefix + '/')) continue;
+        rel = item.name.slice(prefix.length + 1);
+      }
+      if (!rel) continue;
+      map.set(rel, item.status);
+      const parts = rel.split('/');
+      parts.pop();
+      let parent = '';
+      for (const part of parts) {
+        parent = parent ? parent + '/' + part : part;
+        dirs.add(parent);
+      }
+    }
+    return { map, dirs, prefix, root: result.root || '' };
+  }
+
+  function loadTreeGit(project, root, force = false) {
+    const key = rootKey(project, root);
+    const cached = gitTreeCache.get(key);
+    if (cached?.promise && !force) return cached.promise;
+    if (cached?.loaded && !force) return Promise.resolve(cached);
+    const entry = { loaded: false, error: '', map: new Map(), dirs: new Set(), prefix: '', root: '', promise: null };
+    gitTreeCache.set(key, entry);
+    entry.promise = fetchGitStatus(project, root, force).then(result => {
+      Object.assign(entry, treeGitFromResult(result), { loaded: true, error: '', promise: null });
+    }, error => {
+      Object.assign(entry, { loaded: true, error: error.message, promise: null });
+    }).then(() => {
+      if (treeProject === project) renderFilesTree();
+      return entry;
+    });
+    return entry.promise;
+  }
+
+  function invalidateGit(project) {
+    if (!project) return;
+    for (const key of [...gitStatusCache.keys()]) if (key.startsWith(project + '\u0000')) gitStatusCache.delete(key);
+    for (const key of [...gitTreeCache.keys()]) if (key.startsWith(project + '\u0000')) gitTreeCache.delete(key);
+    if (fileProject() === project) {
+      if (filesTab === 'git' && !filesCollapsed) void loadGitPanel();
+      if (!filesCollapsed) renderFilesTree();
+    }
+  }
+
+  // ---- 右侧 Git 面板 ----
+  let gitPanelState = { key: '', sections: [], loading: false, error: '' };
+  // Collapse state for root sections and status groups; keys stay stable per project.
+  const gitCollapsed = new Set();
+  const gitSectionKey = (project, root) => project + '\u0000git\u0000' + root;
+  const gitGroupKey = (project, root, id) => gitSectionKey(project, root) + '\u0000' + id;
+
+  function gitGroups(files) {
+    const staged = [];
+    const changes = [];
+    const untracked = [];
+    for (const item of files) {
+      const status = item.status || '';
+      if (status === '??' || status === '?') { untracked.push({ ...item, letter: 'U' }); continue; }
+      if (status[0] && status[0] !== ' ') staged.push({ ...item, letter: status[0] });
+      if (status[1] && status[1] !== ' ') changes.push({ ...item, letter: status[1] });
+    }
+    return [
+      { id: 'staged', title: '已暂存', items: staged },
+      { id: 'changes', title: '更改', items: changes },
+      { id: 'untracked', title: '未跟踪', items: untracked },
+    ].filter(group => group.items.length);
+  }
+
+  async function loadGitPanel() {
+    const project = fileProject();
+    if (!project) {
+      gitPanelState = { key: '', sections: [], loading: false, error: '' };
+      renderGitPanel();
+      return;
+    }
+    const remote = remoteOf(project);
+    const key = project + '\u0000' + (remote ? remote.directory : '');
+    const roots = ['local'];
+    if (remote) roots.push('remote');
+    gitPanelState = {
+      key,
+      sections: roots.map(root => ({ root, repo: '', prefix: '', files: [], loading: true, error: '' })),
+      loading: true,
+      error: '',
+    };
+    renderGitPanel();
+    const sections = await Promise.all(roots.map(async root => {
+      try {
+        const result = await fetchGitStatus(project, root);
+        return { root, repo: result.root || '', prefix: result.prefix || '', files: result.files || [], loading: false, error: '' };
+      } catch (error) {
+        return { root, repo: '', prefix: '', files: [], loading: false, error: error.message };
+      }
+    }));
+    if (gitPanelState.key !== key) return;
+    gitPanelState = { key, sections, loading: false, error: '' };
+    renderGitPanel();
+  }
+
+  function gitFileButton(project, item, root) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'git-file';
+    button.draggable = true;
+    button.dataset.root = root;
+    button.title = (item.status === '??' ? '未跟踪' : statusLabel(item.status)) + ' · ' + item.name;
+    const active = activeFileEntry();
+    if (active?.kind === 'diff' && active.path === item.name && active.root === root) button.setAttribute('aria-current', 'true');
+    const slash = item.name.lastIndexOf('/');
+    button.append(
+      Object.assign(document.createElement('span'), { className: 'git-letter ' + statusClass(item.letter), textContent: item.letter }),
+      Object.assign(document.createElement('span'), {
+        className: 'git-path',
+        title: item.name,
+      }),
+    );
+    const path = button.lastChild;
+    if (slash > 0) {
+      path.append(Object.assign(document.createElement('span'), { className: 'git-dir', textContent: item.name.slice(0, slash + 1) }));
+      path.append(item.name.slice(slash + 1));
+    } else {
+      path.textContent = item.name;
+    }
+    button.onclick = () => openDiffTab(item.name, root);
+    button.ondragstart = event => setFileDrag(event, project, item.name, root);
+    return button;
+  }
+
+  function renderGitPanel() {
+    const container = $('git-panel-sections');
+    const project = fileProject();
+    if (!project) {
+      container.replaceChildren(treeNote('先选择一个项目。'));
+      return;
+    }
+    const fragment = document.createDocumentFragment();
+    for (const section of gitPanelState.sections) {
+      const box = document.createElement('section');
+      box.className = 'git-root';
+      box.dataset.root = section.root;
+      const sectionKey = gitSectionKey(project, section.root);
+      const open = !gitCollapsed.has(sectionKey);
+      const head = document.createElement('button');
+      head.type = 'button';
+      head.className = 'git-root-head';
+      head.dataset.root = section.root;
+      head.setAttribute('aria-expanded', String(open));
+      const chevron = icon('right');
+      chevron.classList.add('chev');
+      head.append(chevron);
+      head.append(
+        Object.assign(document.createElement('span'), { className: 'name', textContent: rootDirectoryName(project, section.root) }),
+        Object.assign(document.createElement('span'), { className: 'rootbadge', textContent: rootName(section.root) }),
+      );
+      if (section.repo) {
+        head.append(Object.assign(document.createElement('span'), {
+          className: 'rootpath',
+          textContent: section.repo,
+          title: section.repo + (section.prefix ? '\n项目子目录：' + section.prefix : ''),
+        }));
+      }
+      head.onclick = () => {
+        if (gitCollapsed.has(sectionKey)) gitCollapsed.delete(sectionKey);
+        else gitCollapsed.add(sectionKey);
+        renderGitPanel();
+      };
+      box.append(head);
+      if (!open) { fragment.append(box); continue; }
+      if (section.loading) {
+        box.append(treeNote('正在读取 Git 状态…'));
+      } else if (section.error) {
+        box.append(treeNote(section.error, true));
+      } else if (!section.files.length) {
+        box.append(treeNote('仓库当前没有改动。'));
+      } else {
+        for (const group of gitGroups(section.files)) {
+          const groupBox = document.createElement('div');
+          groupBox.className = 'git-group';
+          const groupKey = gitGroupKey(project, section.root, group.id);
+          const groupOpen = !gitCollapsed.has(groupKey);
+          const groupHead = document.createElement('button');
+          groupHead.type = 'button';
+          groupHead.className = 'git-group-head';
+          groupHead.setAttribute('aria-expanded', String(groupOpen));
+          const groupChevron = icon('right');
+          groupChevron.classList.add('chev');
+          groupHead.append(groupChevron,
+            Object.assign(document.createElement('span'), { textContent: group.title }),
+            Object.assign(document.createElement('span'), { className: 'count', textContent: String(group.items.length) }));
+          groupHead.onclick = () => {
+            if (gitCollapsed.has(groupKey)) gitCollapsed.delete(groupKey);
+            else gitCollapsed.add(groupKey);
+            renderGitPanel();
+          };
+          groupBox.append(groupHead);
+          if (groupOpen) for (const item of group.items) groupBox.append(gitFileButton(project, item, section.root));
+          box.append(groupBox);
+        }
+      }
+      fragment.append(box);
+    }
+    container.replaceChildren(fragment);
+  }
+
+  // The composer is a single form element. It sits at the bottom of the main
+  // column normally, and moves into the right sidebar when the Chat tab is
+  // selected or the terminal occupies that bottom slot. The top-bar toggle can
+  // hide the bottom slot without switching the sidebar away from Files/Git;
+  // the same form is then reachable by opening the sidebar's Chat tab.
+  function syncComposerPlacement() {
+    const inPanel = !filesCollapsed && (filesTab === 'chat' || terminalVisible);
+    if (inPanel) {
+      composerForm.hidden = false;
+      if (composerForm.parentElement !== chatPanelSlot) chatPanelSlot.append(composerForm);
+      composerForm.dataset.inPanel = 'true';
+      mainEl.style.setProperty('--composer-height', '0px');
+    } else {
+      if (composerForm.parentElement !== mainEl) mainEl.insertBefore(composerForm, $('toasts'));
+      delete composerForm.dataset.inPanel;
+      composerForm.hidden = composerHidden;
+    }
+    updateComposerToggle(inPanel);
+  }
+
+  function updateComposerToggle(inPanel) {
+    // While the form lives in the sidebar, the bottom slot is already free.
+    composerToggle.hidden = inPanel;
+    composerToggle.disabled = terminalVisible;
+    composerToggle.setAttribute('aria-pressed', String(composerHidden));
+    const label = composerHidden ? '显示底部输入框' : '隐藏底部输入框';
+    composerToggle.setAttribute('aria-label', label);
+    composerToggle.title = terminalVisible
+      ? '终端打开时输入框在右侧「对话」'
+      : composerHidden ? '显示底部输入框' : '隐藏底部输入框（需要时到右侧「对话」输入）';
+  }
+
+  // File/tree menus insert into the composer; bring it back if it was hidden.
+  function revealComposer() {
+    if (!composerHidden) return;
+    composerHidden = false;
+    syncComposerPlacement();
+  }
+
+  function setFilesTab(next, manual = false) {
+    filesTab = next === 'git' ? 'git' : next === 'chat' ? 'chat' : 'files';
+    if (manual) chatAutoTab = '';
+    $('files-tab-files').setAttribute('aria-selected', String(filesTab === 'files'));
+    $('files-tab-git').setAttribute('aria-selected', String(filesTab === 'git'));
+    $('files-tab-chat').setAttribute('aria-selected', String(filesTab === 'chat'));
+    $('files-tree').hidden = filesTab !== 'files';
+    $('git-panel').hidden = filesTab !== 'git';
+    $('chat-panel').hidden = filesTab !== 'chat';
+    // File actions do not apply to the Chat tab.
+    $('files-new-file').hidden = filesTab === 'chat';
+    $('files-new-folder').hidden = filesTab === 'chat';
+    $('files-refresh').hidden = filesTab === 'chat';
+    syncComposerPlacement();
+    if (filesTab === 'git' && !filesCollapsed) void loadGitPanel();
+    else if (filesTab === 'files' && !filesCollapsed) renderFilesTree();
+    if (manual && filesTab === 'chat') requestAnimationFrame(() => $('prompt').focus());
+  }
+
+  function filesWidthLimits() {
+    const min = 170;
+    const max = Math.max(min, Math.min(560, document.documentElement.clientWidth - 380));
+    return { min, max };
+  }
+
+  function renderFilesPanel() {
+    document.body.toggleAttribute('data-files-collapsed', filesCollapsed);
+    filesPanel.hidden = filesCollapsed;
+    filesToggle.setAttribute('aria-expanded', String(!filesCollapsed));
+    if (filesWidth === null) document.body.style.removeProperty('--files-column');
+    else {
+      const { min, max } = filesWidthLimits();
+      document.body.style.setProperty('--files-column', Math.round(Math.max(min, Math.min(max, filesWidth))) + 'px');
+    }
+    if (!filesCollapsed) {
+      const { min, max } = filesWidthLimits();
+      filesSplitter.setAttribute('aria-valuemin', String(min));
+      filesSplitter.setAttribute('aria-valuemax', String(max));
+      filesSplitter.setAttribute('aria-valuenow', String(filesWidth === null ? Math.round(filesPanel.getBoundingClientRect().width) : filesWidth));
+    }
+    syncComposerPlacement();
+  }
+
+  function syncFilesProject() {
+    const project = fileProject();
+    const changed = project !== treeProject;
+    treeProject = project;
+    if (!project) {
+      gitPanelState = { key: '', sections: [], loading: false, error: '' };
+      renderGitPanel();
+      renderFilesTree();
+      return;
+    }
+    void ensureRemote(project);
+    if (changed) {
+      if (fileRoot === 'remote' && !remoteOf(project)) fileRoot = 'local';
+      gitPanelState = { key: '', sections: [], loading: false, error: '' };
+      renderFileTabs();
+      renderGitPanel();
+      renderFilesTree();
+      if (filesTab === 'git' && !filesCollapsed) void loadGitPanel();
+      if (view === 'file') renderFileView();
+    }
+  }
+
+  // ---- 本地 / 远程切换 ----
+  function remoteOf(project) { return remoteInfo.get(project)?.remote || null; }
+
+  function ensureRemote(project) {
+    if (!project) return Promise.resolve(null);
+    const cached = remoteInfo.get(project);
+    if (cached?.loaded) return Promise.resolve(cached);
+    if (cached?.promise) return cached.promise;
+    const entry = { loaded: false, loading: true, remote: null, label: '', error: '', promise: null };
+    remoteInfo.set(project, entry);
+    entry.promise = call('get_project_remote', { project }).then(result => {
+      Object.assign(entry, { loaded: true, loading: false, remote: result.remote || null, label: result.label || '', promise: null, error: '' });
+      if (fileProject() === project) afterRemoteInfo(project);
+      return entry;
+    }, error => {
+      Object.assign(entry, { loaded: true, loading: false, remote: null, label: '', promise: null, error: error.message });
+      if (fileProject() === project) afterRemoteInfo(project);
+      return entry;
+    });
+    return entry.promise;
+  }
+
+  function afterRemoteInfo(project) {
+    refreshFileMetaPath();
+    if (fileProject() !== project) return;
+    if (fileRoot === 'remote' && !remoteOf(project)) fileRoot = 'local';
+    renderFilesTree();
+    if (filesTab === 'git' && !filesCollapsed) void loadGitPanel();
+    if (view === 'file') renderFileView();
+  }
+
+  // ---- 编辑保存后、agent 回复后刷新 ----
+  function refreshFilesAfterAgentTurn() {
+    const project = fileProject();
+    if (!project) return;
+    for (const key of [...treeCache.keys()]) if (key.startsWith(project + '\u0000')) treeCache.delete(key);
+    for (const key of [...gitStatusCache.keys()]) if (key.startsWith(project + '\u0000')) gitStatusCache.delete(key);
+    for (const key of [...gitTreeCache.keys()]) if (key.startsWith(project + '\u0000')) gitTreeCache.delete(key);
+    for (const file of openFiles.filter(item => item.project === project)) {
+      if (editorBuffers.get(file.key)?.dirty) continue;
+      editorBuffers.delete(file.key);
+      forgetFile(file.key);
+      fileDiffs.delete(file.key);
+    }
+    if (!filesCollapsed) renderFilesTree();
+    if (filesTab === 'git' && !filesCollapsed) void loadGitPanel();
+    if (view === 'file') renderFileView();
+  }
+
+  // ---- 底部终端：真实 PTY + xterm.js，可开多个标签页 ----
+  const terminalPanel = $('terminal-panel');
+  const terminalToggle = $('terminal-toggle');
+  const terminalTabsEl = $('terminal-tabs');
+  const terminalScreen = $('terminal-screen');
+  const termCwd = $('term-cwd');
+  const termSize = $('term-size');
+  const termState = $('term-state');
+  const termAdd = $('term-add');
+  const termAddMenu = $('term-add-menu');
+  const termMenu = $('term-menu');
+  const termMaximize = $('term-maximize');
+  const terminalResizer = $('terminal-resizer');
+  let terminalDrag = null;
+  let terminalWatchToken = 0;
+  let terminalFitFrame = 0;
+
+  function terminalTheme() {
+    const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+    return dark ? {
+      background: '#22201e', foreground: '#f2ede7', cursor: '#f2ede7', cursorAccent: '#22201e',
+      selectionBackground: '#4a443f',
+      black: '#3a3531', red: '#f0a296', green: '#93cda9', yellow: '#e5c07b',
+      blue: '#9cb8dc', magenta: '#d3a8d8', cyan: '#8fd1c9', white: '#f2ede7',
+      brightBlack: '#8a7f76', brightRed: '#ffb4a8', brightGreen: '#b7e8c7', brightYellow: '#f0d79e',
+      brightBlue: '#bad2f0', brightMagenta: '#e5c5ea', brightCyan: '#aae3dc', brightWhite: '#ffffff',
+    } : {
+      background: '#fbfaf8', foreground: '#24211e', cursor: '#24211e', cursorAccent: '#fbfaf8',
+      selectionBackground: '#dcd5ca',
+      black: '#24211e', red: '#9c4237', green: '#286344', yellow: '#7b5d1f',
+      blue: '#285a8c', magenta: '#7b3f85', cyan: '#1f6b66', white: '#6c655e',
+      brightBlack: '#6c655e', brightRed: '#c05648', brightGreen: '#37875e', brightYellow: '#a17826',
+      brightBlue: '#3a75b0', brightMagenta: '#9a54a5', brightCyan: '#2b8a84', brightWhite: '#24211e',
+    };
+  }
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    for (const tab of terminalTabs) if (tab.term) tab.term.options.theme = terminalTheme();
+  });
+
+  const activeTerminal = () => terminalTabs.find(tab => tab.id === activeTerminalId) || null;
+
+  function applyTerminalVisibility() {
+    if (!terminalVisible) setTerminalMaximized(false);
+    terminalPanel.hidden = !terminalVisible;
+    terminalToggle.setAttribute('aria-expanded', String(terminalVisible));
+    document.body.toggleAttribute('data-terminal-visible', terminalVisible);
+    if (terminalVisible) {
+      // The terminal takes the composer's old slot, so the same form moves to
+      // the sidebar's Chat section and the panel opens to show it.
+      if (filesTab !== 'chat') {
+        chatAutoTab = filesTab;
+        setFilesTab('chat');
+      }
+      if (filesCollapsed) {
+        filesCollapsed = false;
+        renderFilesPanel();
+      }
+      requestAnimationFrame(() => { fitActiveTerminal(); activeTerminal()?.term?.focus(); });
+    } else {
+      if (chatAutoTab) {
+        const restore = chatAutoTab;
+        chatAutoTab = '';
+        setFilesTab(restore);
+      }
+      syncComposerPlacement();
+    }
+  }
+
+  function applyTerminalHeight() {
+    if (termHeight === null) { terminalPanel.style.removeProperty('--terminal-height'); }
+    else {
+      const { min, max } = termHeightLimits();
+      termHeight = Math.round(Math.max(min, Math.min(max, termHeight)));
+      terminalPanel.style.setProperty('--terminal-height', termHeight + 'px');
+    }
+    if (terminalVisible) scheduleTerminalFit();
+  }
+
+  function termHeightLimits() {
+    return { min: 140, max: Math.max(200, window.innerHeight - 190) };
+  }
+
+  function scheduleTerminalFit() {
+    if (terminalFitFrame) return;
+    terminalFitFrame = requestAnimationFrame(() => {
+      terminalFitFrame = 0;
+      fitActiveTerminal();
+    });
+  }
+
+  function updateTerminalStatus(tab = activeTerminal()) {
+    if (!tab) {
+      termCwd.textContent = termCwd.title = '';
+      termSize.textContent = '';
+      termState.textContent = '';
+      return;
+    }
+    const where = tab.cwd ? (tab.root === 'remote' ? '远程 · ' : '本地 · ') + tab.cwd : rootName(tab.root);
+    termCwd.textContent = where;
+    termCwd.title = where;
+    termSize.textContent = tab.cols ? tab.cols + ' × ' + tab.rows : '';
+    termState.textContent = tab.loading ? '正在打开…'
+      : tab.closed ? '已退出' + (tab.exitCode === null || tab.exitCode === undefined ? '' : ' · 退出码 ' + tab.exitCode)
+      : '运行中';
+  }
+
+  function renderTerminalTabs() {
+    // Keep the strip's horizontal position, then make sure the active tab is
+    // visible. With many terminals the tabs scroll horizontally; without this
+    // re-render would jump back to the first tab and lose the current one.
+    const previousScroll = terminalTabsEl.scrollLeft;
+    terminalTabsEl.replaceChildren();
+    for (const tab of terminalTabs) {
+      const item = document.createElement('div');
+      item.className = 'term-tab';
+      item.setAttribute('role', 'tab');
+      item.setAttribute('aria-selected', String(tab.id === activeTerminalId));
+      item.tabIndex = tab.id === activeTerminalId ? 0 : -1;
+      if (tab.closed) item.dataset.closed = 'true';
+      if (tab.loading) {
+        const spinner = document.createElement('span');
+        spinner.className = 'tt-spinner';
+        spinner.setAttribute('aria-hidden', 'true');
+        item.append(spinner);
+      }
+      const label = Object.assign(document.createElement('span'), { className: 'tt-label', textContent: tab.title || '终端' });
+      label.title = rootName(tab.root) + (tab.project ? ' · ' + tab.project : '');
+      const root = Object.assign(document.createElement('span'), { className: 'tt-root', textContent: rootName(tab.root) });
+      const close = Object.assign(document.createElement('button'), { type: 'button', className: 'tt-close' });
+      close.setAttribute('aria-label', '关闭终端');
+      close.title = '关闭终端';
+      close.append(icon('close'));
+      close.onclick = event => { event.stopPropagation(); void closeTerminalTab(tab.id); };
+      item.append(label, root, close);
+      item.onclick = () => activateTerminal(tab.id);
+      item.onkeydown = event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          activateTerminal(tab.id);
+        }
+      };
+      terminalTabsEl.append(item);
+    }
+    terminalTabsEl.scrollLeft = previousScroll;
+    const activeTab = terminalTabsEl.querySelector('.term-tab[aria-selected=true]');
+    if (activeTab && terminalTabsEl.clientWidth) {
+      const box = terminalTabsEl.getBoundingClientRect();
+      const item = activeTab.getBoundingClientRect();
+      if (item.left < box.left) terminalTabsEl.scrollLeft -= box.left - item.left;
+      else if (item.right > box.right) terminalTabsEl.scrollLeft += item.right - box.right;
+    }
+  }
+
+  function ensureTerminalView(tab) {
+    if (tab.term) return;
+    const el = document.createElement('div');
+    el.className = 'term-screen';
+    el.dataset.active = 'false';
+    terminalScreen.append(el);
+    const term = new Terminal({
+      convertEol: false,
+      cursorBlink: true,
+      fontFamily: 'Consolas, "Cascadia Mono", "SFMono-Regular", Menlo, monospace',
+      fontSize: 12.5,
+      lineHeight: 1.25,
+      scrollback: 5000,
+      theme: terminalTheme(),
+    });
+    const fit = new FitAddon.FitAddon();
+    term.loadAddon(fit);
+    term.open(el);
+    // Text dragged from the chat or a file path dropped here is pasted into the
+    // shell as input (xterm adds bracketed-paste guards when the app enabled them).
+    el.addEventListener('dragover', event => {
+      if (![...(event.dataTransfer?.types || [])].includes('text/plain')) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+      el.dataset.drop = 'true';
+    });
+    el.addEventListener('dragleave', () => { delete el.dataset.drop; });
+    el.addEventListener('drop', event => {
+      delete el.dataset.drop;
+      const text = event.dataTransfer?.getData('text/plain');
+      if (!text) return;
+      event.preventDefault();
+      if (tab.closed || tab.loading) return;
+      if (typeof term.paste === 'function') term.paste(text);
+      else queueTerminalInput(tab, text);
+      term.focus();
+      toast('已粘贴到终端');
+    });
+    // Ctrl/Cmd+C copies a selection; with no selection it passes through as SIGINT.
+    term.attachCustomKeyEventHandler(event => {
+      if (event.type !== 'keydown') return true;
+      if (!event.shiftKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && term.hasSelection()) {
+        void navigator.clipboard.writeText(term.getSelection()).then(
+          () => toast('已复制终端选中内容'),
+          () => toast('无法复制终端选中内容', true),
+        );
+        return false;
+      }
+      return true;
+    });
+    term.onData(data => queueTerminalInput(tab, data));
+    tab.term = term;
+    tab.fit = fit;
+    tab.el = el;
+  }
+
+  function queueTerminalInput(tab, data) {
+    if (!data || tab.closed || tab.loading) return;
+    tab.sendQueue = (tab.sendQueue || Promise.resolve()).then(async () => {
+      if (tab.closed || tab.loading) return;
+      try {
+        await call('terminal_input', { id: tab.id, data }, 20000);
+      } catch (error) {
+        if (/已关闭|已结束|不存在/.test(error.message)) markTerminalClosed(tab);
+        else tab.term?.write('\r\n\x1b[31m[' + error.message + ']\x1b[0m\r\n');
+      }
+    });
+  }
+
+  // Insert terminal output into the composer without submitting it. The
+  // composer lives in the sidebar when the terminal is open; reveal that tab
+  // if the user had switched to Files or Git.
+  function insertComposerText(text) {
+    if (!text) return;
+    if (terminalVisible && (filesTab !== 'chat' || filesCollapsed)) {
+      if (filesTab !== 'chat') chatAutoTab = chatAutoTab || filesTab;
+      filesCollapsed = false;
+      setFilesTab('chat');
+      renderFilesPanel();
+    }
+    const prompt = $('prompt');
+    const start = prompt.selectionStart ?? prompt.value.length;
+    const end = prompt.selectionEnd ?? start;
+    const before = prompt.value.slice(0, start);
+    const after = prompt.value.slice(end);
+    let piece = text;
+    if (before && !/\s$/.test(before) && !/^\s/.test(piece)) piece = '\n' + piece;
+    if (after && !/\s$/.test(piece) && !/^\s/.test(after)) piece += '\n';
+    prompt.value = before + piece + after;
+    const caret = before.length + piece.length;
+    prompt.setSelectionRange(caret, caret);
+    prompt.dispatchEvent(new Event('input', { bubbles: true }));
+    prompt.focus();
+    toast('已插入终端选中内容');
+  }
+
+  // xterm draws its own selection, so native text drag does not work. Track a
+  // drag that starts in the terminal and insert the selected text when it is
+  // released over the composer.
+  let terminalSelectionDrag = null;
+  document.addEventListener('mousedown', event => {
+    if (event.button !== 0) return;
+    const screen = event.target instanceof Element ? event.target.closest('.term-screen') : null;
+    if (!screen) return;
+    terminalSelectionDrag = {
+      tab: terminalTabs.find(item => item.el === screen) || null,
+      x: event.clientX, y: event.clientY, moved: false,
+    };
+  }, true);
+  document.addEventListener('mousemove', event => {
+    const drag = terminalSelectionDrag;
+    if (!drag) return;
+    if (Math.abs(event.clientX - drag.x) + Math.abs(event.clientY - drag.y) > 6) drag.moved = true;
+  }, true);
+  document.addEventListener('mouseup', event => {
+    const drag = terminalSelectionDrag;
+    terminalSelectionDrag = null;
+    if (!drag?.moved || !drag.tab?.term) return;
+    // xterm finalizes its selection in its own mouseup handler.
+    setTimeout(() => {
+      const text = drag.tab.term?.getSelection();
+      if (!text || !composerForm.contains(event.target)) return;
+      insertComposerText(text);
+    }, 0);
+  }, true);
+
+  function markTerminalClosed(tab, exitCode) {
+    if (tab.closed) return;
+    tab.closed = true;
+    tab.exitCode = Number.isFinite(Number(exitCode)) ? Number(exitCode) : null;
+    tab.loading = false;
+    renderTerminalTabs();
+    if (tab.id === activeTerminalId) updateTerminalStatus(tab);
+  }
+
+  function fitActiveTerminal() {
+    const tab = activeTerminal();
+    if (!tab?.term || !terminalVisible || tab.el?.dataset.active !== 'true') return;
+    try { tab.fit.fit(); } catch { return; }
+    const cols = tab.term.cols;
+    const rows = tab.term.rows;
+    if (cols === tab.cols && rows === tab.rows) return;
+    tab.cols = cols;
+    tab.rows = rows;
+    if (tab.id === activeTerminalId) updateTerminalStatus(tab);
+    if (!tab.closed && !tab.loading) void call('terminal_resize', { id: tab.id, cols, rows }).catch(() => {});
+  }
+
+  async function watchActiveTerminal() {
+    const token = ++terminalWatchToken;
+    while (token === terminalWatchToken && terminalVisible) {
+      const tab = activeTerminal();
+      if (!tab || tab.loading) break;
+      if (!tab.term) ensureTerminalView(tab);
+      setTerminalActiveView(tab.id);
+      if (tab.closed) break;
+      let result;
+      try {
+        result = await call('terminal_poll', { id: tab.id, offset: tab.offset || 0, wait: 2000 }, 15000);
+      } catch (error) {
+        if (token !== terminalWatchToken) return;
+        if (/已关闭|不存在/.test(error.message)) { markTerminalClosed(tab); return; }
+        tab.term.write('\r\n\x1b[31m[' + error.message + ']\x1b[0m\r\n');
+        return;
+      }
+      if (token !== terminalWatchToken) return;
+      if (result.truncated) tab.term.write('\r\n\x1b[90m[较早的输出已省略]\x1b[0m\r\n');
+      if (result.data) tab.term.write(result.data);
+      tab.offset = result.offset;
+      if (result.cwd !== undefined) tab.cwd = result.cwd;
+      if (result.cols) tab.cols = result.cols;
+      if (result.rows) tab.rows = result.rows;
+      if (tab.id === activeTerminalId) updateTerminalStatus(tab);
+      if (result.closed) {
+        // The server appends its exit notice a moment after flagging the close.
+        await new Promise(resolve => setTimeout(resolve, 60));
+        try {
+          const tail = await call('terminal_poll', { id: tab.id, offset: tab.offset, wait: 0 }, 5000);
+          if (tail.data) tab.term.write(tail.data);
+          tab.offset = tail.offset;
+        } catch {}
+        if (token !== terminalWatchToken) return;
+        markTerminalClosed(tab, result.exitCode);
+        return;
+      }
+    }
+  }
+
+  function setTerminalActiveView(id) {
+    for (const tab of terminalTabs) {
+      if (tab.el) tab.el.dataset.active = String(tab.id === id);
+    }
+  }
+
+  function activateTerminal(id) {
+    const tab = terminalTabs.find(item => item.id === id);
+    if (!tab) return;
+    activeTerminalId = id;
+    ensureTerminalView(tab);
+    setTerminalActiveView(id);
+    renderTerminalTabs();
+    updateTerminalStatus(tab);
+    if (!terminalVisible) return;
+    requestAnimationFrame(() => { fitActiveTerminal(); tab.term.focus(); });
+    if (!tab.loading) void watchActiveTerminal();
+  }
+
+  async function addTerminal(root = 'local') {
+    const project = fileProject();
+    if (!project) { tell('请先选择一个项目。'); return; }
+    const wanted = root === 'remote' ? 'remote' : 'local';
+    if (wanted === 'remote') {
+      const info = await ensureRemote(project);
+      if (!info?.remote) { tell('这个项目还没有绑定远程目录。'); return; }
+    }
+    terminalVisible = true;
+    applyTerminalVisibility();
+    const tab = {
+      id: 'pending-' + Math.random().toString(16).slice(2, 10),
+      project,
+      root: wanted,
+      title: rootName(wanted) + '终端',
+      loading: true,
+      closed: false,
+      removed: false,
+      cwd: '',
+      cols: 80,
+      rows: 24,
+      offset: 0,
+      sendQueue: Promise.resolve(),
+    };
+    terminalTabs.push(tab);
+    activeTerminalId = tab.id;
+    ensureTerminalView(tab);
+    activateTerminal(tab.id);
+    try { tab.fit.fit(); } catch {}
+    try {
+      const result = await call('terminal_open', {
+        project: tab.project,
+        root: tab.root,
+        cols: tab.term.cols || 80,
+        rows: tab.term.rows || 24,
+      });
+      if (tab.removed) { void call('terminal_close', { id: result.id }).catch(() => {}); return; }
+      const wasActive = activeTerminalId === tab.id;
+      tab.id = result.id;
+      tab.title = result.title || (tab.root === 'remote' ? '远程终端' : '终端');
+      tab.cwd = result.cwd || '';
+      tab.cols = result.cols || tab.cols;
+      tab.rows = result.rows || tab.rows;
+      tab.loading = false;
+      if (wasActive) activeTerminalId = result.id;
+      renderTerminalTabs();
+      updateTerminalStatus(tab);
+      if (wasActive && terminalVisible) {
+        requestAnimationFrame(() => { fitActiveTerminal(); tab.term?.focus(); });
+        void watchActiveTerminal();
+      }
+    } catch (error) {
+      tab.removed = true;
+      try { tab.term?.dispose(); } catch {}
+      tab.term = null;
+      tab.fit = null;
+      tab.el?.remove();
+      tab.el = null;
+      terminalTabs = terminalTabs.filter(item => item !== tab);
+      if (activeTerminalId === tab.id) activeTerminalId = terminalTabs[0]?.id || '';
+      renderTerminalTabs();
+      if (terminalTabs.length) activateTerminal(activeTerminalId);
+      else { terminalVisible = false; applyTerminalVisibility(); }
+      updateTerminalStatus();
+      toast(error.message, true);
+    }
+  }
+
+  async function closeTerminalTab(id) {
+    const index = terminalTabs.findIndex(tab => tab.id === id);
+    if (index < 0) return;
+    const [tab] = terminalTabs.splice(index, 1);
+    tab.removed = true;
+    terminalWatchToken += 1;
+    try { tab.term?.dispose(); } catch {}
+    tab.term = null;
+    tab.fit = null;
+    tab.el?.remove();
+    tab.el = null;
+    if (!tab.loading && tab.id) void call('terminal_close', { id: tab.id }).catch(() => {});
+    if (activeTerminalId === id) {
+      const next = terminalTabs[Math.min(index, terminalTabs.length - 1)];
+      activeTerminalId = next?.id || '';
+      if (next) activateTerminal(next.id);
+    }
+    renderTerminalTabs();
+    if (!terminalTabs.length) {
+      terminalVisible = false;
+      applyTerminalVisibility();
+    }
+    updateTerminalStatus();
+  }
+
+  function setTerminalVisible(visible) {
+    terminalVisible = visible;
+    applyTerminalVisibility();
+    if (!visible) { terminalWatchToken += 1; return; }
+    if (!terminalTabs.length) { void addTerminal(); return; }
+    if (!activeTerminal()) activeTerminalId = terminalTabs[0].id;
+    activateTerminal(activeTerminalId);
+  }
+
+  function setTerminalMaximized(on) {
+    terminalMaximized = Boolean(on) && terminalVisible;
+    document.body.toggleAttribute('data-terminal-maximized', terminalMaximized);
+    termMaximize.setAttribute('aria-pressed', String(terminalMaximized));
+    const label = terminalMaximized ? '还原终端大小' : '最大化终端面板';
+    termMaximize.setAttribute('aria-label', label);
+    termMaximize.title = label;
+    termMaximize.replaceChildren(icon(terminalMaximized ? 'collapse' : 'expand'));
+    if (terminalVisible) requestAnimationFrame(() => { fitActiveTerminal(); activeTerminal()?.term?.focus(); });
+  }
+
+  async function openTerminalCreateMenu() {
+    const project = fileProject();
+    if (!project) { tell('请先选择一个项目。'); return; }
+    const info = await ensureRemote(project);
+    const remote = info?.remote || null;
+    openMenu(termAddMenu, [
+      { label: '本地终端', hint: '本机 PowerShell', run: () => void addTerminal('local') },
+      {
+        label: '远程终端',
+        hint: remote ? 'SSH' : '未绑定远程目录',
+        disabled: !remote,
+        run: () => void addTerminal('remote'),
+      },
+    ]);
+  }
+
+  function openTerminalActions() {
+    const tab = activeTerminal();
+    const selection = tab?.term?.getSelection() || '';
+    openMenu(termMenu, [
+      {
+        label: '复制选中内容',
+        disabled: !selection,
+        run: () => {
+          void navigator.clipboard.writeText(selection).then(
+            () => toast('已复制终端选中内容'),
+            () => toast('无法复制终端选中内容', true),
+          );
+        },
+      },
+      { label: '选中内容插入对话', disabled: !selection, run: () => insertComposerText(selection) },
+      '-',
+      { label: '清空屏幕', disabled: !tab || tab.loading, run: () => tab?.term?.clear() },
+      '-',
+      {
+        label: '关闭全部终端',
+        danger: true,
+        confirm: '再点一次确认关闭',
+        disabled: !terminalTabs.length,
+        run: () => { for (const item of [...terminalTabs]) void closeTerminalTab(item.id); },
+      },
+    ]);
+  }
+
+  // ---- 远程目录绑定对话框 ----
+  function remoteStatus(text, error = false) {
+    const node = $('remote-status');
+    node.textContent = text;
+    node.dataset.error = String(Boolean(error));
+  }
+
+  function setRemoteKind(kind) {
+    for (const radio of document.querySelectorAll('input[name="remote-kind"]')) radio.checked = radio.value === kind;
+    $('remote-dialog').dataset.kind = kind;
+  }
+
+  function fillRemoteForm(remote) {
+    const kind = remote?.kind === 'manual' ? 'manual' : 'alias';
+    setRemoteKind(kind);
+    $('remote-alias').value = remote?.alias || '';
+    $('remote-host').value = remote?.host || '';
+    $('remote-user').value = remote?.user || '';
+    $('remote-port').value = remote?.port && remote.port !== 22 ? String(remote.port) : '';
+    $('remote-key').value = remote?.identityFile || '';
+    $('remote-directory').value = remote?.directory || '';
+  }
+
+  function remoteFromForm() {
+    const kind = document.querySelector('input[name="remote-kind"]:checked')?.value === 'manual' ? 'manual' : 'alias';
+    const directory = $('remote-directory').value.trim();
+    if (!directory) throw new Error('请填写远程目录。');
+    if (!directory.startsWith('/')) throw new Error('远程目录必须是绝对路径，例如 /home/me/project。');
+    if (kind === 'alias') {
+      const alias = $('remote-alias').value.trim();
+      if (!alias) throw new Error('请填写 SSH 别名。');
+      return { kind, alias, directory };
+    }
+    const host = $('remote-host').value.trim();
+    if (!host) throw new Error('请填写远程主机。');
+    const user = $('remote-user').value.trim();
+    const port = $('remote-port').value.trim();
+    const identityFile = $('remote-key').value.trim();
+    return {
+      kind, host, directory,
+      ...(user ? { user } : {}),
+      ...(port ? { port: Number(port) } : {}),
+      ...(identityFile ? { identityFile } : {}),
+    };
+  }
+
+  function updateRemoteRemove() {
+    const button = $('remote-remove');
+    const remote = remoteInfo.get(remoteDialogProject)?.remote;
+    button.disabled = !remote;
+    if (!remote) { button.textContent = '解除绑定'; delete button.dataset.armed; }
+  }
+
+  async function openRemoteDialog(project = fileProject()) {
+    if (!project) { tell('请先选择一个项目。'); return; }
+    remoteDialogProject = project;
+    const request = ++remoteRequest;
+    const cached = remoteInfo.get(project);
+    remoteStatus(cached?.loaded
+      ? cached.remote ? '已绑定：' + cached.label + ' · ' + cached.remote.directory : '还没有绑定远程目录。'
+      : '正在读取远程绑定…');
+    $('remote-remove').textContent = '解除绑定';
+    delete $('remote-remove').dataset.armed;
+    fillRemoteForm(cached?.remote || null);
+    updateRemoteRemove();
+    $('remote-dialog').showModal();
+    try {
+      const result = await call('get_project_remote', { project });
+      if (request !== remoteRequest) return;
+      remoteInfo.set(project, { loaded: true, loading: false, remote: result.remote || null, label: result.label || '', error: '', promise: null });
+      fillRemoteForm(result.remote);
+      remoteStatus(result.remote ? '已绑定：' + result.label + ' · ' + result.remote.directory : '还没有绑定远程目录。');
+      updateRemoteRemove();
+      afterRemoteInfo(project);
+    } catch (error) {
+      if (request !== remoteRequest) return;
+      remoteStatus(error.message, true);
+    }
+  }
+
+  async function remoteAction(button, task) {
+    for (const item of [$('remote-test'), $('remote-save'), $('remote-remove')]) item.disabled = true;
+    button.dataset.busy = 'true';
+    try {
+      await task();
+    } finally {
+      delete button.dataset.busy;
+      for (const item of [$('remote-test'), $('remote-save')]) item.disabled = false;
+      updateRemoteRemove();
+    }
+  }
+
+  // ---- 布局拖拽与初始接线 ----
+  let filesDrag = null;
+  filesSplitter.onpointerdown = event => {
+    if (event.button !== 0 || filesDrag) return;
+    event.preventDefault();
+    filesSplitter.setPointerCapture(event.pointerId);
+    filesDrag = { id: event.pointerId, x: event.clientX, width: filesPanel.getBoundingClientRect().width };
+    document.body.toggleAttribute('data-files-resizing', true);
+  };
+  function finishFilesDrag(pointerId = filesDrag?.id) {
+    if (!filesDrag || filesDrag.id !== pointerId) return;
+    filesDrag = null;
+    document.body.removeAttribute('data-files-resizing');
+    if (filesSplitter.hasPointerCapture(pointerId)) filesSplitter.releasePointerCapture(pointerId);
+  }
+  addEventListener('pointermove', event => {
+    if (filesDrag?.id !== event.pointerId) return;
+    if (!(event.buttons & 1)) { finishFilesDrag(event.pointerId); return; }
+    const { min, max } = filesWidthLimits();
+    filesWidth = Math.round(Math.max(min, Math.min(max, filesDrag.width + (filesDrag.x - event.clientX))));
+    renderFilesPanel();
+  }, true);
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    addEventListener(name, event => finishFilesDrag(event.pointerId), true);
+  }
+  addEventListener('blur', () => finishFilesDrag());
+  filesSplitter.ondblclick = () => { filesWidth = null; renderFilesPanel(); };
+  filesSplitter.onkeydown = event => {
+    const { min, max } = filesWidthLimits();
+    const width = filesWidth ?? filesPanel.getBoundingClientRect().width;
+    const target = { ArrowLeft: width + 16, ArrowRight: width - 16, Home: min, End: max }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    filesWidth = Math.round(Math.max(min, Math.min(max, target)));
+    renderFilesPanel();
+  };
+  addEventListener('resize', () => { if (!filesCollapsed) renderFilesPanel(); });
+
+  terminalResizer.onpointerdown = event => {
+    if (event.button !== 0 || terminalDrag) return;
+    event.preventDefault();
+    terminalResizer.setPointerCapture(event.pointerId);
+    const height = termHeight ?? terminalPanel.getBoundingClientRect().height;
+    terminalDrag = { id: event.pointerId, y: event.clientY, height };
+    document.body.toggleAttribute('data-terminal-resizing', true);
+  };
+  function finishTermDrag(pointerId = terminalDrag?.id) {
+    if (!terminalDrag || terminalDrag.id !== pointerId) return;
+    terminalDrag = null;
+    document.body.removeAttribute('data-terminal-resizing');
+    if (terminalResizer.hasPointerCapture(pointerId)) terminalResizer.releasePointerCapture(pointerId);
+  }
+  addEventListener('pointermove', event => {
+    if (terminalDrag?.id !== event.pointerId) return;
+    if (!(event.buttons & 1)) { finishTermDrag(event.pointerId); return; }
+    const { min, max } = termHeightLimits();
+    termHeight = Math.round(Math.max(min, Math.min(max, terminalDrag.height + (terminalDrag.y - event.clientY))));
+    applyTerminalHeight();
+  }, true);
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+    addEventListener(name, event => finishTermDrag(event.pointerId), true);
+  }
+  addEventListener('blur', () => finishTermDrag());
+  terminalResizer.ondblclick = () => { termHeight = null; applyTerminalHeight(); };
+  terminalResizer.onkeydown = event => {
+    const { min, max } = termHeightLimits();
+    const height = termHeight ?? terminalPanel.getBoundingClientRect().height;
+    const target = { ArrowUp: height + 16, ArrowDown: height - 16, Home: min, End: max }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    termHeight = Math.round(Math.max(min, Math.min(max, target)));
+    applyTerminalHeight();
+  };
+  addEventListener('resize', () => { applyTerminalHeight(); });
+
+  $('terminal-toggle').append(icon('terminal'));
+  composerToggle.append(icon('keyboard'));
+  composerToggle.onclick = () => {
+    if (terminalVisible) return;
+    composerHidden = !composerHidden;
+    syncComposerPlacement();
+    if (!composerHidden) requestAnimationFrame(() => $('prompt').focus());
+  };
+  $('composer-close').append(icon('close'));
+  $('composer-close').onclick = () => {
+    composerHidden = true;
+    syncComposerPlacement();
+  };
+  termAdd.append(icon('plus'));
+  termAddMenu.append(icon('chevron'));
+  termMenu.append(icon('dots'));
+  termMaximize.append(icon('expand'));
+  $('term-close').append(icon('close'));
+  $('files-toggle').append(icon('panel'));
+  $('files-new-file').append(icon('filePlus'));
+  $('files-new-folder').append(icon('folderPlus'));
+  $('files-refresh').append(icon('refresh'));
+  $('files-close').append(icon('close'));
+  $('chat-tab').onclick = () => showView('chat');
+  $('file-tab').onclick = () => showView('file');
+  $('files-tab-files').onclick = () => setFilesTab('files', true);
+  $('files-tab-git').onclick = () => setFilesTab('git', true);
+  $('files-tab-chat').onclick = () => setFilesTab('chat', true);
+  $('files-new-file').onclick = () => startTreeEdit('file', fileRoot, '');
+  $('files-new-folder').onclick = () => startTreeEdit('folder', fileRoot, '');
+  terminalToggle.onclick = () => setTerminalVisible(!terminalVisible);
+  $('term-close').onclick = () => setTerminalVisible(false);
+  termAdd.onclick = () => void addTerminal('local');
+  termAddMenu.onclick = () => void openTerminalCreateMenu();
+  termMenu.onclick = () => openTerminalActions();
+  termMaximize.onclick = () => setTerminalMaximized(!terminalMaximized);
+  filesToggle.onclick = () => {
+    filesCollapsed = !filesCollapsed;
+    renderFilesPanel();
+    if (!filesCollapsed) {
+      filesPanel.scrollTop = 0;
+      if (filesTab === 'git') void loadGitPanel();
+      else if (filesTab === 'files') renderFilesTree();
+    }
+  };
+  $('files-close').onclick = () => { filesCollapsed = true; renderFilesPanel(); };
+  $('files-refresh').onclick = () => {
+    const project = fileProject();
+    if (!project) return;
+    if (filesTab === 'git') {
+      invalidateGit(project);
+      void loadGitPanel();
+    } else {
+      for (const key of [...treeCache.keys()]) if (key.startsWith(project + '\u0000')) treeCache.delete(key);
+      for (const key of [...gitStatusCache.keys()]) if (key.startsWith(project + '\u0000')) gitStatusCache.delete(key);
+      for (const key of [...gitTreeCache.keys()]) if (key.startsWith(project + '\u0000')) gitTreeCache.delete(key);
+      renderFilesTree();
+    }
+  };
+
+  // 远程目录绑定
+  $('remote-close').onclick = () => $('remote-dialog').close();
+  $('remote-dialog').addEventListener('close', () => { remoteStatus(''); });
+  for (const radio of document.querySelectorAll('input[name="remote-kind"]')) {
+    radio.onchange = () => { if (radio.checked) setRemoteKind(radio.value); };
+  }
+  $('remote-test').onclick = () => remoteAction($('remote-test'), async () => {
+    let remote;
+    try { remote = remoteFromForm(); } catch (error) { remoteStatus(error.message, true); return; }
+    remoteStatus('正在连接远程主机…');
+    try {
+      const result = await call('test_project_remote', { remote }, 30000);
+      remoteStatus('连接成功：' + result.label + ' · ' + result.directory);
+    } catch (error) {
+      remoteStatus(error.message, true);
+    }
+  });
+  $('remote-save').onclick = () => remoteAction($('remote-save'), async () => {
+    let remote;
+    try { remote = remoteFromForm(); } catch (error) { remoteStatus(error.message, true); return; }
+    remoteStatus('正在连接并保存…');
+    try {
+      const result = await call('set_project_remote', { project: remoteDialogProject, remote }, 40000);
+      remoteInfo.set(remoteDialogProject, { loaded: true, loading: false, remote: result.remote, label: result.label, error: '', promise: null });
+      remoteStatus('已保存并连接成功：' + result.label + ' · ' + result.remote.directory);
+      afterRemoteInfo(remoteDialogProject);
+      tell('已绑定远程目录：' + result.label + '，后续对话会自动告知模型');
+    } catch (error) {
+      remoteStatus(error.message, true);
+    }
+  });
+  $('remote-remove').onclick = () => {
+    const button = $('remote-remove');
+    if (button.dataset.armed !== 'true') {
+      button.dataset.armed = 'true';
+      button.textContent = '再点一次解除';
+      return;
+    }
+    void remoteAction(button, async () => {
+      try {
+        await call('remove_project_remote', { project: remoteDialogProject });
+        remoteInfo.set(remoteDialogProject, { loaded: true, loading: false, remote: null, label: '', error: '', promise: null });
+        fillRemoteForm(null);
+        remoteStatus('已解除远程目录绑定。');
+        afterRemoteInfo(remoteDialogProject);
+        tell('已解除远程目录绑定，后续对话会改用本地目录');
+      } catch (error) {
+        remoteStatus(error.message, true);
+      }
+    });
+  };
+
+  applyView();
+  renderFilesPanel();
+  setFilesTab(filesTab);
+  renderFileTabs();
+  if (view === 'file') renderFileView();
+  applyTerminalHeight();
+
   // ---------- 补全：/ 命令、@ 文件 ----------
   let pop = { kind: '', items: [], index: 0, start: 0, end: 0 };
   let popToken = 0;
   let fileTimer = 0;
   let promptNeedsFocusReset = false;
   let promptFocusFrame = 0;
-  let promptLatinRecoveryEnabled = true;
-  let lastPromptFocusReset = -Infinity;
-  const windowsPrompt = /^Win/i.test(navigator.userAgentData?.platform || navigator.platform);
-  const promptFocusCooldown = 500;
 
   function isCompositionKey(event) {
     return event.isComposing || event.keyCode === 229 ||
@@ -3412,7 +6633,6 @@
   }
 
   function restorePromptFocus() {
-    lastPromptFocusReset = performance.now();
     trackInputTrace('focus-reset');
     const { selectionStart, selectionEnd, selectionDirection, scrollTop, scrollLeft } = prompt;
     clearPromptComposition();
@@ -3424,15 +6644,6 @@
     prompt.scrollTop = scrollTop;
     prompt.scrollLeft = scrollLeft;
     promptNeedsFocusReset = false;
-  }
-
-  function recoverPromptAfterLatinInput(event) {
-    if (!promptLatinRecoveryEnabled || !windowsPrompt || !event.isTrusted || event.isComposing || event.inputType !== 'insertText' ||
-        typeof event.data !== 'string' || !/^[a-z]+$/i.test(event.data) ||
-        performance.now() - lastPromptFocusReset < promptFocusCooldown ||
-        document.hidden || !document.hasFocus() || document.activeElement !== prompt || pop.items.length ||
-        prompt.selectionStart !== prompt.selectionEnd) return;
-    restorePromptFocus();
   }
 
   function queuePromptFocusReset() {
@@ -3453,7 +6664,6 @@
   }
 
   function resumePromptAfterReturn() {
-    promptLatinRecoveryEnabled = true;
     queuePromptFocusReset();
   }
 
@@ -3570,8 +6780,8 @@
   }
 
   // ---------- 界面内处理的命令 ----------
-  const modelValues = { default: '', sonnet: 'sonnet', opus: 'opus', haiku: 'haiku' };
-  const effortValues = { default: '', low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' };
+  // `/model opus` and `/effort high` accept the choices the current agent offers.
+  const commandValues = option => Object.fromEntries($(option).options.filter(item => !item.disabled).map(item => [item.value || 'default', item.value]));
 
   function chooseSelect(option, values, arg, label) {
     if (!arg) { $(option).click(); return; }
@@ -3586,8 +6796,8 @@
     closePop();
     updateControls();
     if (name === 'clear') return startNew(session?.project || current);
-    if (name === 'model') return chooseSelect('model', modelValues, arg, '模型');
-    if (name === 'effort') return chooseSelect('effort', effortValues, arg, '思考强度');
+    if (name === 'model') return chooseSelect('model', commandValues('model'), arg, '模型');
+    if (name === 'effort') return chooseSelect('effort', commandValues('effort'), arg, '思考强度');
     if (name === 'memory' || name === 'mcp') return void openInfo(name);
     if (name === 'rename') {
       if (!session) return fail(new Error('请先打开一个会话。'));
@@ -3709,7 +6919,6 @@
 
   prompt.addEventListener('compositionstart', beginPromptComposition);
   prompt.addEventListener('compositionend', event => {
-    if ((event.isTrusted || promptComposing) && /\p{Unified_Ideograph}/u.test(event.data || '')) promptLatinRecoveryEnabled = false;
     clearTimeout(promptCompositionTimer);
     promptComposing = false;
     promptEndingComposition = true;
@@ -3724,21 +6933,13 @@
   });
   prompt.oninput = event => {
     promptHistory = null;
-    if (event.isTrusted && !event.isComposing && event.inputType === 'insertText' &&
-        /\p{Unified_Ideograph}/u.test(event.data || '')) promptLatinRecoveryEnabled = false;
     if (event.isComposing && !promptComposing) beginPromptComposition();
     if (promptComposing || promptEndingComposition) return;
-    recoverPromptAfterLatinInput(event);
     updateControls();
     void updatePop();
   };
   prompt.onclick = event => {
-    // The host can lose the native IME context while the DOM still reports the editor as focused.
-    if (promptLatinRecoveryEnabled && event.isTrusted && event.button === 0 && event.detail === 1 &&
-        !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey &&
-        !promptComposing && !promptEndingComposition && prompt.selectionStart === prompt.selectionEnd) {
-      restorePromptFocus();
-    } else queuePromptFocusReset();
+    queuePromptFocusReset();
     void updatePop();
   };
   prompt.onfocus = queuePromptFocusReset;
@@ -3813,7 +7014,7 @@
       const sendingSession = session?.id;
       const draft = promptHistory?.entries.at(-1);
       const sentImages = [...images], sentFiles = [...attachments];
-      const { id, queued } = await call('send_message', { id: sendingSession, project, message: text, images: sentImages, files: sentFiles, mode: $('mode').value, model: $('model').value, effort: $('effort').value });
+      const { id, queued } = await call('send_message', { id: sendingSession, project, message: text, images: sentImages, files: sentFiles, agent: $('agent').value, mode: $('mode').value, model: $('model').value, effort: $('effort').value });
       if ((session?.project || current) !== project || session?.id !== sendingSession) {
         await refresh();
         return;
@@ -3839,11 +7040,13 @@
   function setComposerOption(option, value) {
     const showModeWarning = () => {
       if (option === 'mode' && $('mode').value === 'bypassPermissions') {
-        fail(new Error('完全放行：Claude Code 可以不经询问修改文件和运行命令。'));
+        fail(new Error('完全放行：' + agentLabel($('agent').value) + ' 可以不经询问修改文件和运行命令。'));
       }
     };
     if (!session) {
-      draftOptions.set(current, { ...(draftOptions.get(current) || defaultOptions), [option]: value });
+      // A different agent starts from its own defaults.
+      const draft = option === 'agent' ? { ...defaultOptions, agent: value } : { ...(draftOptions.get(current) || defaultOptions), [option]: value };
+      draftOptions.set(current, draft);
       renderOptions();
       tell('已更新新会话设置');
       showModeWarning();
@@ -3856,10 +7059,10 @@
       tell('正在切换会话设置…');
       const settings = await call('set_session_option', { id, option, value });
       if (session?.id !== id) return;
-      const { mode, model, effort, resolved } = settings;
-      session = { ...session, mode, model, effort, resolved };
+      const { agent, mode, model, effort, resolved } = settings;
+      session = { ...session, agent: agent || session.agent, mode, model, effort, resolved };
       renderOptions();
-      tell('已切换会话设置');
+      tell(option === 'agent' ? '已切换到 ' + agentLabel(session.agent) + '，下一条消息由它回复' : '已切换会话设置');
       showModeWarning();
     });
   }
@@ -3888,6 +7091,7 @@
       } else await connectDirect();
       connected = true;
       void startInputTrace();
+      void loadAgents();
       let restored;
       await perform(async () => {
         if (reloaded) {
@@ -3896,8 +7100,8 @@
           for (const [key, value] of reloaded.promptDrafts || []) promptDrafts.set(key, value);
           renderThumbs();
           if (!reloaded.id && !reloaded.draftOptions) {
-            const { mode, model, effort } = reloaded;
-            draftOptions.set(current, { mode, model, effort });
+            const { agent, mode, model, effort } = reloaded;
+            draftOptions.set(current, { agent, mode, model, effort });
           }
         }
         await refresh();
@@ -3909,6 +7113,12 @@
         commandsFor(session?.project || current);
       });
       render();
+      // Restored terminals talk to the local service, so wait until the direct
+      // API is ready instead of posting a tools/call no parent will answer.
+      if (terminalVisible) {
+        setTerminalVisible(true);
+        if (terminalMaximized) setTerminalMaximized(true);
+      }
       if (restored?.running && session?.id === reloaded.id) void watch(session.id, restored.queued);
     } catch (error) {
       fail(error);
