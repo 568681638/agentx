@@ -54,6 +54,24 @@ def claude_executable():
     return executable("claude", (home_bin / "claude",))
 
 
+def add_marketplace(codex, codex_env):
+    command = [codex, "plugin", "marketplace", "add", "."]
+    result = subprocess.run(command, cwd=ROOT, env=codex_env, text=True, capture_output=True)
+    if result.returncode == 0:
+        sys.stdout.write(result.stdout)
+        return
+    message = result.stdout + result.stderr
+    # Moving the repository changes the marketplace root. Codex refuses to add the
+    # same marketplace name from a new path until the old registration is removed.
+    if "different source" not in message:
+        sys.stdout.write(result.stdout)
+        sys.stderr.write(result.stderr)
+        raise subprocess.CalledProcessError(result.returncode, command)
+    subprocess.run([codex, "plugin", "marketplace", "remove", "ai-agent-local"], cwd=ROOT, env=codex_env, check=True)
+    print(f"Re-pointed marketplace ai-agent-local at {ROOT}")
+    subprocess.run(command, cwd=ROOT, env=codex_env, check=True)
+
+
 def install_plugin(codex, node, claude):
     home = codex_home()
     home.mkdir(parents=True, exist_ok=True)
@@ -72,7 +90,7 @@ def install_plugin(codex, node, claude):
         "env": env,
     }}}
     (PLUGIN / ".mcp.json").write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
-    subprocess.run([codex, "plugin", "marketplace", "add", "."], cwd=ROOT, env=codex_env, check=True)
+    add_marketplace(codex, codex_env)
     subprocess.run([codex, "plugin", "add", "claude-code-sidebar@ai-agent-local"], cwd=ROOT, env=codex_env, check=True)
 
 
