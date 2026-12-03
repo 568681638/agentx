@@ -1265,6 +1265,27 @@
     void openSession(id);
   }
 
+  // A notification click stores an "open this session" action on the local
+  // service. Poll for it so an already-open window switches sessions instead of
+  // spawning a second Edge window.
+  let uiActionPolling = false;
+  async function takeUiAction() {
+    if (uiActionPolling || !connected || busy || promptComposing || promptEndingComposition || document.visibilityState === 'hidden') return;
+    uiActionPolling = true;
+    try {
+      const { action } = await call('take_ui_action');
+      if (action?.type === 'open_session' && action.id) {
+        linkedSession = action.id;
+        openLinkedSession();
+      }
+    } catch {
+      // An older service has no action queue; nothing to do.
+    } finally {
+      uiActionPolling = false;
+    }
+  }
+  setInterval(() => void takeUiAction(), 2000);
+
   function queueSessionLink(context) {
     trackInputTrace('host-context');
     const relative = context?.['openai/deepLink']?.url;

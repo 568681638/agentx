@@ -5,6 +5,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Web.Script.Serialization;
+using Microsoft.Win32;
 
 // Double-click launcher for the frozen uni-agent package.
 // It reads desktop.json next to the exe, starts server.mjs --desktop with the packaged
@@ -18,6 +19,61 @@ internal static class Program
     {
         MessageBoxW(IntPtr.Zero, message, "uni-agent", 0x10);
         Environment.Exit(1);
+    }
+
+    private static void RegisterProtocol(string executable)
+    {
+        try
+        {
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(@"Software\Classes\uni-agent"))
+            {
+                key.SetValue("", "URL:uni-agent");
+                key.SetValue("URL Protocol", "");
+                using (RegistryKey icon = key.CreateSubKey(@"DefaultIcon"))
+                    icon.SetValue("", "\"" + executable + "\",0");
+                using (RegistryKey command = key.CreateSubKey(@"shell\open\command"))
+                    command.SetValue("", "\"" + executable + "\" \"%1\"");
+            }
+        }
+        catch
+        {
+            // Notifications still work as plain toasts if the registry is read-only.
+        }
+    }
+
+    // A notification click launches uni-agent://session/<id>. Only accept the
+    // session IDs the app creates and turn the URI into the app's query string.
+    private static string SessionId(string[] args)
+    {
+        foreach (string arg in args)
+        {
+            Uri uri;
+            if (string.IsNullOrWhiteSpace(arg) || !Uri.TryCreate(arg, UriKind.Absolute, out uri)) continue;
+            if (!uri.Scheme.Equals("uni-agent", StringComparison.OrdinalIgnoreCase)) continue;
+            string id = "";
+            if (uri.Host.Equals("session", StringComparison.OrdinalIgnoreCase))
+            {
+                id = uri.AbsolutePath.Trim('/');
+            }
+            else
+            {
+                foreach (string part in uri.Query.TrimStart('?').Split('&'))
+                {
+                    int equals = part.IndexOf('=');
+                    if (equals > 0 && part.Substring(0, equals) == "session")
+                        id = Uri.UnescapeDataString(part.Substring(equals + 1));
+                }
+            }
+            id = id.Trim();
+            if (id.Length == 0 || id.Length > 128) continue;
+            bool valid = true;
+            foreach (char c in id)
+            {
+                if (!char.IsLetterOrDigit(c) && c != '-' && c != '_' && c != '.') { valid = false; break; }
+            }
+            if (valid) return id;
+        }
+        return "";
     }
 
     private static string FindOnPath(string name)
@@ -39,6 +95,7 @@ internal static class Program
         try
         {
             string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+            RegisterProtocol(Process.GetCurrentProcess().MainModule.FileName);
             string configPath = Path.Combine(baseDir, "desktop.json");
             if (!File.Exists(configPath))
             {
@@ -88,6 +145,9 @@ internal static class Program
             if (edge.Length > 0) start.EnvironmentVariables["CC_SIDEBAR_EDGE"] = edge;
             string size = get("windowSize");
             if (size.Length > 0) start.EnvironmentVariables["CC_SIDEBAR_WINDOW_SIZE"] = size;
+            start.EnvironmentVariables["CC_SIDEBAR_DESKTOP"] = "1";
+            string sessionId = SessionId(args);
+            if (sessionId.Length > 0) start.EnvironmentVariables["CC_SIDEBAR_START_SESSION"] = sessionId;
 
             string output = "";
             string errorText = "";

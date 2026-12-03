@@ -1,7 +1,7 @@
 // Claude Code adapter: one long-lived `claude -p` stream-json process per session.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { access, appendFile, mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -11,12 +11,35 @@ import { attachRaw, clip, transcriptTurns } from './shared.mjs';
 
 export const nativeIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const modes = ['manual', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions'];
-const models = ['', 'sonnet', 'opus', 'haiku'];
 const efforts = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
 const fileEditTools = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 // Characters of transcript handed over at once; current Claude models have a 1M-token window.
 const contextBudget = 600_000;
 const claudeHome = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude');
+const modelAliases = [
+  { value: 'sonnet', label: 'Sonnet 5.5' },
+  { value: 'opus', label: 'Opus 5.5' },
+  { value: 'haiku', label: 'Haiku 5.5' },
+];
+// Claude Code builds its /model picker from the user's settings. Read the same
+// list so models added for a custom gateway stay selectable in this app too.
+// Reading on demand also picks up settings changes without restarting the service.
+function modelChoices() {
+  const choices = new Map([['', { value: '' }], ...modelAliases.map(model => [model.value, model])]);
+  try {
+    const settings = JSON.parse(readFileSync(join(claudeHome(), 'settings.json'), 'utf8'));
+    for (const option of settings?.modelPicker?.options || []) {
+      const value = typeof option?.model === 'string' ? option.model.trim() : '';
+      if (!value || value.length > 200) continue;
+      const label = typeof option?.label === 'string' ? option.label.trim().slice(0, 80) : '';
+      choices.set(value, { value, ...(label ? { label } : {}) });
+    }
+  } catch {
+    // No user settings or unreadable JSON: the built-in aliases still work.
+  }
+  return [...choices.values()];
+}
+const modelValues = () => new Set(modelChoices().map(model => model.value));
 // The service may be started from inside a Claude Code session; its CLIs must not inherit that
 // session's identity, IDE connection or messaging channel.
 const inheritedSessionVariables = ['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ATTENDED',
@@ -223,7 +246,7 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
       // --append-system-prompt 默认只在会话第一次请求时记录，之后 --resume 会沿用旧记录。
       // 远程绑定可能在 session 中途变化，关闭快照让每次启动的说明都真正生效。
       '--system-prompt-snapshot', 'off',
-      ...(models.includes(session.model) && session.model ? ['--model', session.model] : []),
+      ...(session.model && modelValues().has(session.model) ? ['--model', session.model] : []),
       ...(efforts.includes(session.effort) && session.effort ? ['--effort', session.effort] : []),
       ...(resume ? ['--resume', id] : ['--session-id', id]),
       '--add-dir', uploads,
@@ -507,7 +530,8 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
   }
 
   function validate(option, value) {
-    return { mode: modes, model: models, effort: efforts }[option]?.includes(value) ?? false;
+    if (option === 'model') return modelValues().has(value);
+    return { mode: modes, effort: efforts }[option]?.includes(value) ?? false;
   }
 
   // Applies a setting to the running CLI when it is already started with the current settings.
@@ -560,7 +584,7 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
   return {
     id: 'claude', label: 'Claude Code', procs,
     findExecutable, launch, sendControl, scheduleIdle, stop,
-    options: async () => ({ modes, models: models.map(value => ({ value })), efforts }),
+    options: async () => ({ modes, models: modelChoices(), efforts }),
     validate, startTurn, release, pending, respond, interrupt, setOption, listHistory, readHistory,
     dispose: id => procs.get(id)?.child.kill(),
     disposeAll: () => { for (const proc of procs.values()) proc.child.kill(); },

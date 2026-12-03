@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, existsSync } from 'node:fs';
 import { once } from 'node:events';
 import { access, appendFile, cp, link, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
@@ -52,6 +52,9 @@ const localLogFile = join(directory, '..', 'local-server.log');
 const serverSource = fileURLToPath(import.meta.url);
 const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const runs = new Map();
+// A notification click asks the already-open page to switch sessions. The action
+// is stored until a page polls for it, so it also works while the app starts up.
+let pendingUiAction = null;
 const submissions = new Map();
 const sessionWrites = new Map();
 const settingsChanges = new Set();
@@ -83,6 +86,7 @@ const tools = [
   ...[
     ['list_sessions', {}],
     ['list_agents', {}],
+    ['take_ui_action', {}],
     ['set_project_collapsed', { project: { type: 'string' }, collapsed: { type: 'boolean' } }],
     ['list_native_sessions', { query: { type: 'string' } }],
     ['import_native_session', { id: { type: 'string' } }],
@@ -663,6 +667,20 @@ async function edgeExecutable() {
 
 // --app opens a chromeless window with its own taskbar entry; the dedicated profile keeps
 // app history and cache out of the user's normal browser profile.
+// The packaged launcher registers the uni-agent:// protocol. Prefer it for
+// notifications whenever the desktop package is present, so a click focuses the
+// standalone app instead of the Codex plugin.
+function desktopLauncherPath() {
+  if (process.platform !== 'win32') return '';
+  for (const candidate of [new URL('../uni-agent.exe', import.meta.url), new URL('./dist/uni-agent/uni-agent.exe', import.meta.url)]) {
+    try {
+      const file = fileURLToPath(candidate);
+      if (existsSync(file)) return file;
+    } catch {}
+  }
+  return '';
+}
+
 async function openDesktopWindow(target) {
   const edge = await edgeExecutable();
   if (!edge) return openWithSystem(target);
@@ -718,7 +736,9 @@ async function notifyReplyComplete(session) {
   const project = clean(names?.[session.project] || basename(session.project), 48);
   const body = project ? project + ' · 回复已完成' : '回复已完成';
   const destination = '/?' + new URLSearchParams({ session: session.id }).toString();
-  const link = 'codex://plugins/claude-code-sidebar@ai-agent-local/app/open_claude_code?path=' + encodeURIComponent(destination);
+  const link = process.platform === 'win32' && desktopLauncherPath()
+    ? 'uni-agent://session/' + encodeURIComponent(session.id)
+    : 'codex://plugins/claude-code-sidebar@ai-agent-local/app/open_claude_code?path=' + encodeURIComponent(destination);
   let executable;
   let args;
   if (process.platform === 'darwin') {
@@ -1754,6 +1774,11 @@ async function call(name, args) {
           return { id: adapter.id, label: adapter.label, error: error.message };
         }
       })) };
+    case 'take_ui_action': {
+      const action = pendingUiAction;
+      pendingUiAction = null;
+      return { action };
+    }
     case 'list_native_sessions':
       return await listHistory('claude', args.query);
     case 'import_native_session':
@@ -2277,6 +2302,13 @@ async function serveLocal() {
         setTimeout(() => process.exit(0), 100);
         return;
       }
+      if (url.pathname === '/api/ui/open-session' && request.method === 'POST') {
+        const body = await readBody(request, 10_000).catch(() => ({}));
+        const id = typeof body?.id === 'string' ? body.id : '';
+        if (!/^[A-Za-z0-9._-]{1,128}$/.test(id)) return send(response, 400, { error: 'Invalid session id.' });
+        pendingUiAction = { type: 'open_session', id };
+        return send(response, 200, {});
+      }
       if (url.pathname === '/api/call' && request.method === 'POST') {
         const { name, arguments: args } = await readBody(request, 64_000_000);
         try {
@@ -2310,7 +2342,13 @@ if (process.argv.includes('--serve')) {
 } else if (process.argv.includes('--desktop')) {
   // Used by the packaged launcher: make sure the service is up, then open the chromeless window.
   await ensureLocalServer();
-  await openDesktopWindow(localBase + '/');
+  const startSession = /^[A-Za-z0-9._-]{1,128}$/.test(process.env.CC_SIDEBAR_START_SESSION || '')
+    ? process.env.CC_SIDEBAR_START_SESSION : '';
+  if (startSession) {
+    // If a window is already open, ask it to switch; the URL below covers a cold start.
+    await localRequest('POST', '/api/ui/open-session', { id: startSession }, 3000).catch(() => {});
+  }
+  await openDesktopWindow(localBase + (startSession ? '/?session=' + encodeURIComponent(startSession) : '/'));
 } else {
   for await (const line of createInterface({ input: process.stdin })) {
     let request;
