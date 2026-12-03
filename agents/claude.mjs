@@ -240,6 +240,14 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
 
   // 每个会话常驻一个 CLI 进程，连续对话复用它，省去重复启动和重建缓存的时间。
   // context 是项目的远程绑定说明；绑定变化时 startTurn 会重启进程，让新说明生效。
+  function userContent(message) {
+    const images = message.images || [];
+    const body = [message.text, ...(message.files || []).map(file => '@' + file.path)].filter(Boolean).join('\n');
+    return images.length
+      ? [...images.map(({ media_type, data }) => ({ type: 'image', source: { type: 'base64', media_type, data } })), ...(body ? [{ type: 'text', text: body }] : [])]
+      : body;
+  }
+
   async function launch(session, resume, id = claudeId(session), context) {
     await mkdir(uploads, { recursive: true });
     const mode = modes.includes(session.mode) ? session.mode : 'manual';
@@ -515,11 +523,7 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
       if (procs.get(session.id) === proc) procs.delete(session.id);
       proc.child.kill();
     }, turnLimitMs);
-    const images = message.images || [];
-    const body = [message.text, ...(message.files || []).map(file => '@' + file.path)].filter(Boolean).join('\n');
-    const content = images.length
-      ? [...images.map(({ media_type, data }) => ({ type: 'image', source: { type: 'base64', media_type, data } })), ...(body ? [{ type: 'text', text: body }] : [])]
-      : body;
+    const content = userContent(message);
     proc.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n', error => {
       if (error && !run.finishing) {
         run.spawnError = '无法向 Claude Code 发送消息。';
@@ -528,6 +532,22 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
         void finishRun(run, 1);
       }
     });
+  }
+
+  // Claude Code accepts another user message while a turn is active and decides
+  // when to fold it in. Forward it instead of waiting for the whole turn to end.
+  async function sendInput(run, message) {
+    const proc = run.proc;
+    if (!proc || run.done || run.finishing) return false;
+    const sent = await new Promise(resolve => {
+      proc.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content: userContent(message) } }) + '\n',
+        error => resolve(!error));
+    });
+    if (!sent) return false;
+    run.session.messages.push(message);
+    run.session.updated = Date.now();
+    run.turn = run.session.messages.length - 1;
+    return true;
   }
 
   function release(run) {
@@ -593,7 +613,7 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
     id: 'claude', label: 'Claude Code', procs,
     findExecutable, launch, sendControl, scheduleIdle, stop,
     options: async () => ({ modes, models: modelChoices(), efforts }),
-    validate, startTurn, release, pending, respond, interrupt, setOption, listHistory, readHistory,
+    validate, startTurn, sendInput, release, pending, respond, interrupt, setOption, listHistory, readHistory,
     dispose: id => procs.get(id)?.child.kill(),
     disposeAll: () => { for (const proc of procs.values()) proc.child.kill(); },
   };

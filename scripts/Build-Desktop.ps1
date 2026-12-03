@@ -49,6 +49,21 @@ if ((Test-Path -LiteralPath $OutputDir) -and -not $NoClean) {
 $app = Join-Path $OutputDir 'app'
 New-Item -ItemType Directory -Force -Path $app | Out-Null
 
+function Copy-AppItem([string]$Path, [string]$Destination) {
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+        foreach ($Child in Get-ChildItem -LiteralPath $Path) {
+            Copy-AppItem $Child.FullName (Join-Path $Destination $Child.Name)
+        }
+        return
+    }
+    # Running terminals keep conpty.node and friends open. Skip files that already match
+    # so a rebuild does not fail just because the package is in use.
+    if ((Test-Path -LiteralPath $Destination -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $Path).Hash -eq (Get-FileHash -LiteralPath $Destination).Hash) { return }
+    Copy-Item -LiteralPath $Path -Destination $Destination -Force
+}
+
 $items = @(
     'server.mjs', 'remote.mjs', 'terminal.mjs', 'chat.html',
     'Pick-ProjectFolder.ps1', 'Show-ReplyNotification.ps1',
@@ -57,7 +72,7 @@ $items = @(
 foreach ($item in $items) {
     $path = Join-Path $source $item
     if (-not (Test-Path -LiteralPath $path)) { throw "Missing app file: $path" }
-    Copy-Item -LiteralPath $path -Destination $app -Recurse -Force
+    Copy-AppItem $path (Join-Path $app $item)
 }
 
 $icon = Join-Path $source 'assets\uni-agent.ico'

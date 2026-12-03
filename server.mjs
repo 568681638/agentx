@@ -1775,7 +1775,7 @@ async function call(name, args) {
     case 'list_agents':
       return { agents: await Promise.all(Object.values(agents).map(async adapter => {
         try {
-          return { id: adapter.id, label: adapter.label, ...(await adapter.options()) };
+          return { id: adapter.id, label: adapter.label, ...(await adapter.options()), ...(adapter.sendInput ? { steer: true } : {}) };
         } catch (error) {
           return { id: adapter.id, label: adapter.label, error: error.message };
         }
@@ -1951,6 +1951,11 @@ async function call(name, args) {
         if (settingsChanges.has(id)) throw new Error('会话设置正在更新。');
         const turn = { role: 'user', text: message, ...(images.length ? { images } : {}), ...(saved.length ? { files: saved } : {}) };
         if (run?.done === false) {
+          if (run.adapter.sendInput && await run.adapter.sendInput(run, turn)) {
+            await saveSession(run.session);
+            bump(run);
+            return { id, queued: false, steered: true };
+          }
           run.queue.push(turn);
           bump(run);
           return { id, queued: true };

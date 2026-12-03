@@ -3421,7 +3421,7 @@
   function updateControls() {
     const sendDisabled = busy || !connected || promptComposing || promptEndingComposition ||
       (!session && !current) || (!prompt.value.trim() && !images.length && !attachments.length);
-    const sendTitle = running ? '发送消息并排队' : '发送消息';
+    const sendTitle = running ? (agentInfo($('agent').value).steer ? '发送消息并插入当前回复' : '发送消息并排队') : '发送消息';
     $('clipboard-open').disabled = !connected;
     sideView.clipboard.disabled = !connected;
     for (const send of [$('send'), sideView.send]) {
