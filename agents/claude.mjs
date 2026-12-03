@@ -12,9 +12,10 @@ import { attachRaw, clip, transcriptTurns } from './shared.mjs';
 export const nativeIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const modes = ['manual', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions'];
 const efforts = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
-// Long remote builds can legitimately run for an hour. The Stop button remains the
-// normal way to end a turn; this is only a safety net against a hung process.
-const turnLimitMs = Number(process.env.CC_SIDEBAR_TURN_TIMEOUT_MS) > 0 ? Number(process.env.CC_SIDEBAR_TURN_TIMEOUT_MS) : 7_200_000;
+// One user message can legitimately wait on long remote jobs. The CLI, gateway
+// and tools enforce their own request timeouts; the Stop button ends a stalled
+// turn. A whole-turn cap is off by default and can be opted into for automation.
+const turnLimitMs = Number(process.env.CC_SIDEBAR_TURN_TIMEOUT_MS) > 0 ? Number(process.env.CC_SIDEBAR_TURN_TIMEOUT_MS) : 0;
 const fileEditTools = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 // Characters of transcript handed over at once; current Claude models have a 1M-token window.
 const contextBudget = 600_000;
@@ -509,7 +510,7 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
       void finishRun(run, 0);
       return;
     }
-    run.limit = setTimeout(() => {
+    if (turnLimitMs) run.limit = setTimeout(() => {
       run.timedOut = true;
       if (procs.get(session.id) === proc) procs.delete(session.id);
       proc.child.kill();

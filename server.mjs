@@ -20,7 +20,7 @@ import { createTerminals } from './terminal.mjs';
 
 const resourceUri = 'ui://claude-code/chat.html';
 const appName = 'uni-agent';
-const turnLimitMinutes = () => Math.round((Number(process.env.CC_SIDEBAR_TURN_TIMEOUT_MS) > 0 ? Number(process.env.CC_SIDEBAR_TURN_TIMEOUT_MS) : 7_200_000) / 60000);
+const turnLimitMinutes = () => Math.round((Number(process.env.CC_SIDEBAR_TURN_TIMEOUT_MS) > 0 ? Number(process.env.CC_SIDEBAR_TURN_TIMEOUT_MS) : 0) / 60000);
 // Codex can reuse an app descriptor from another worker during an update.
 const previousResourceUri = /^ui:\/\/claude-code\/chat-v(?:[2-9]|10)\.html$/;
 const mimeType = 'text/html;profile=mcp-app';
