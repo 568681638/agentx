@@ -1844,6 +1844,9 @@
       $('agent').setOptions(agentList.map(agent => ({
         value: agent.id, label: agent.label, ...(agent.error ? { disabled: true, hint: '无法启动：' + agent.error } : {}),
       })));
+      // New sessions start from the agent's own default, not a hardcoded mode.
+      const preferred = agentList.find(agent => agent.id === 'claude')?.defaults?.mode;
+      if (preferred) defaultOptions.mode = preferred;
       renderOptions();
     } catch {
       // An older service only runs Claude Code; the built-in choices still apply.
@@ -1879,8 +1882,10 @@
     });
   }
 
-  function rememberNativeClipboard(event) {
-    if (!event.isTrusted || event.defaultPrevented || fallbackCopy) return;
+  // The clipboard history is for cut text only. Copies and the app's own
+  // copy actions must not fill it.
+  function rememberCutClipboard(event) {
+    if (event.type !== 'cut' || !event.isTrusted || event.defaultPrevented || fallbackCopy) return;
     const target = event.target;
     if (target instanceof HTMLInputElement && target.type === 'password') return;
     let text;
@@ -1895,8 +1900,7 @@
     if (text) queueMicrotask(() => { if (!event.defaultPrevented) rememberClipboard(text); });
   }
 
-  document.addEventListener('copy', rememberNativeClipboard);
-  document.addEventListener('cut', rememberNativeClipboard);
+  document.addEventListener('cut', rememberCutClipboard);
 
   async function copyText(text) {
     try {
@@ -1916,7 +1920,6 @@
         focused?.focus({ preventScroll: true });
       }
     }
-    rememberClipboard(text);
   }
 
   const clipboardDialog = $('clipboard-dialog');
@@ -1998,7 +2001,7 @@
       return;
     }
     if (!isCurrent()) return;
-    const empty = query ? '没有匹配的剪贴板记录。' : '还没有复制或剪切记录。';
+    const empty = query ? '没有匹配的剪贴板记录。' : '还没有剪切记录。';
     $('clipboardStatus').textContent = [notice, entries.length ? '' : empty].filter(Boolean).join(' ');
     clipboardVisible = entries.map(item => item.entry);
     $('clipboardList').replaceChildren(...entries.map(({ entry, preview }, index) => {
@@ -8637,7 +8640,8 @@
     };
     if (!session) {
       // A different agent starts from its own defaults.
-      const draft = option === 'agent' ? { ...defaultOptions, agent: value } : { ...(draftOptions.get(current) || defaultOptions), [option]: value };
+      const info = agentInfo(value);
+      const draft = option === 'agent' ? { ...defaultOptions, ...(info.defaults || {}), agent: value } : { ...(draftOptions.get(current) || defaultOptions), [option]: value };
       draftOptions.set(current, draft);
       renderOptions();
       tell('已更新新会话设置');

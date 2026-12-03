@@ -1470,7 +1470,19 @@ async function finishRun(run, code) {
   }, 300_000).unref();
 }
 
-const agentDefaults = { mode: 'manual', model: '', effort: '' };
+const fallbackAgentDefaults = { mode: 'manual', model: '', effort: '' };
+
+// New sessions and agent switches start from the underlying agent's own
+// configuration when it exposes defaults; the app only supplies a fallback.
+function agentDefaultsFor(agent, project) {
+  const adapter = agents[agent];
+  const defaults = adapter?.defaults?.(project) || {};
+  const result = { ...fallbackAgentDefaults };
+  for (const option of Object.keys(result)) {
+    if (adapter?.validate(option, defaults[option])) result[option] = defaults[option];
+  }
+  return result;
+}
 
 // Each agent keeps its own settings in the session, so switching back restores them.
 function switchAgent(session, agent) {
@@ -1479,8 +1491,9 @@ function switchAgent(session, agent) {
   session.options ??= {};
   session.options[session.agent] = { mode: session.mode, model: session.model, effort: session.effort, resolved: session.resolved };
   const saved = session.options[agent] || {};
-  for (const option of Object.keys(agentDefaults)) {
-    session[option] = agents[agent].validate(option, saved[option]) ? saved[option] : agentDefaults[option];
+  const defaults = agentDefaultsFor(agent, session.project);
+  for (const option of Object.keys(fallbackAgentDefaults)) {
+    session[option] = agents[agent].validate(option, saved[option]) ? saved[option] : defaults[option];
   }
   session.agent = agent;
   if (saved.resolved) session.resolved = saved.resolved;
@@ -1775,7 +1788,7 @@ async function call(name, args) {
     case 'list_agents':
       return { agents: await Promise.all(Object.values(agents).map(async adapter => {
         try {
-          return { id: adapter.id, label: adapter.label, ...(await adapter.options()), ...(adapter.sendInput ? { steer: true } : {}) };
+          return { id: adapter.id, label: adapter.label, ...(await adapter.options()), ...(adapter.sendInput ? { steer: true } : {}), ...(adapter.defaults ? { defaults: adapter.defaults() } : {}) };
         } catch (error) {
           return { id: adapter.id, label: adapter.label, error: error.message };
         }
@@ -1926,10 +1939,12 @@ async function call(name, args) {
       if (args.agent !== undefined && !Object.hasOwn(agents, args.agent)) throw new Error('不支持的 agent。');
       return submitMessage(id, async () => {
         if (settingsChanges.has(id)) throw new Error('会话设置正在更新。');
-        const loaded = args.id ? await loadSession(id) : {
-          version: 2, id, project: await resolveProject(args.project), title: message.slice(0, 60) || '[文件]',
-          agent: args.agent || 'claude', mode: 'manual', model: '', effort: '', options: {}, native: {}, messages: [],
-        };
+        const loaded = args.id ? await loadSession(id) : await (async () => {
+          const project = await resolveProject(args.project);
+          const agent = args.agent || 'claude';
+          return { version: 2, id, project, title: message.slice(0, 60) || '[文件]',
+            agent, ...agentDefaultsFor(agent, project), options: {}, native: {}, messages: [] };
+        })();
         if (rewindingProjects.has(loaded.project)) throw new Error('这个项目正在撤销文件改动。');
         const target = agentOf(args.agent ?? loaded.agent);
         if (args.mode !== undefined && !target.validate('mode', args.mode)) throw new Error('不支持的权限模式。');

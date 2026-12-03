@@ -44,6 +44,24 @@ function modelChoices() {
   return [...choices.values()];
 }
 const modelValues = () => new Set(modelChoices().map(model => model.value));
+
+function readSettings(file) {
+  try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; }
+}
+
+// Inherit the permission mode Claude Code itself would use for this project.
+// This is discovery, not a policy override: user settings first, then the
+// project's .claude/settings.json and settings.local.json.
+function permissionDefault(project) {
+  const files = [join(claudeHome(), 'settings.json')];
+  if (project) files.push(join(project, '.claude', 'settings.json'), join(project, '.claude', 'settings.local.json'));
+  let mode = 'default';
+  for (const file of files) {
+    const settings = readSettings(file);
+    if (typeof settings?.permissions?.defaultMode === 'string') mode = settings.permissions.defaultMode;
+  }
+  return mode === 'default' ? 'manual' : (modes.includes(mode) ? mode : 'manual');
+}
 // The service may be started from inside a Claude Code session; its CLIs must not inherit that
 // session's identity, IDE connection or messaging channel.
 const inheritedSessionVariables = ['CLAUDECODE', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_SESSION_ATTENDED',
@@ -613,7 +631,7 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
     id: 'claude', label: 'Claude Code', procs,
     findExecutable, launch, sendControl, scheduleIdle, stop,
     options: async () => ({ modes, models: modelChoices(), efforts }),
-    validate, startTurn, sendInput, release, pending, respond, interrupt, setOption, listHistory, readHistory,
+    validate, startTurn, sendInput, release, pending, respond, interrupt, setOption, defaults: project => ({ mode: permissionDefault(project) }), listHistory, readHistory,
     dispose: id => procs.get(id)?.child.kill(),
     disposeAll: () => { for (const proc of procs.values()) proc.child.kill(); },
   };
