@@ -20,6 +20,7 @@ import { createTerminals } from './terminal.mjs';
 
 const resourceUri = 'ui://claude-code/chat.html';
 const appName = 'uni-agent';
+const turnLimitMinutes = () => Math.round((Number(process.env.CC_SIDEBAR_TURN_TIMEOUT_MS) > 0 ? Number(process.env.CC_SIDEBAR_TURN_TIMEOUT_MS) : 7_200_000) / 60000);
 // Codex can reuse an app descriptor from another worker during an update.
 const previousResourceUri = /^ui:\/\/claude-code\/chat-v(?:[2-9]|10)\.html$/;
 const mimeType = 'text/html;profile=mcp-app';
@@ -1423,8 +1424,11 @@ async function finishRun(run, code) {
   let text = (!run.failed && run.final) || written || notes;
   const failed = !run.stopped && (code !== 0 || run.failed || !text);
   let note = '';
+  const stderr = (proc?.stderr || '').split('\n').filter(line => !line.startsWith('[claude-code:unrecognized_model]')).join('\n').trim();
   if (run.stopped) note = '（已停止）';
-  else if (failed) note = run.spawnError || run.final || (adapter.label + ' 未返回有效回复。' + (proc?.stderr.trim() ? '\n' + proc.stderr.trim().slice(-600) : ''));
+  else if (failed) note = run.spawnError || run.final || (run.timedOut
+    ? '回复超过 ' + Math.max(1, turnLimitMinutes()) + ' 分钟未完成，已终止；可以继续发送消息。'
+    : adapter.label + ' 未返回有效回复。' + (code ? '（退出码 ' + code + '）' : '') + (stderr ? '\n' + stderr.slice(-600) : ''));
   if (note) text = (text ? text + '\n\n' : '') + note;
   const model = run.model || session.resolved;
   const message = { role: 'assistant', agent: adapter.id, ...(model ? { model } : {}), text, items: run.items.filter(item => item.type === 'tool' || item.text.trim()) };

@@ -12,6 +12,9 @@ import { attachRaw, clip, transcriptTurns } from './shared.mjs';
 export const nativeIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const modes = ['manual', 'plan', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions'];
 const efforts = ['', 'low', 'medium', 'high', 'xhigh', 'max'];
+// Long remote builds can legitimately run for an hour. The Stop button remains the
+// normal way to end a turn; this is only a safety net against a hung process.
+const turnLimitMs = Number(process.env.CC_SIDEBAR_TURN_TIMEOUT_MS) > 0 ? Number(process.env.CC_SIDEBAR_TURN_TIMEOUT_MS) : 7_200_000;
 const fileEditTools = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 // Characters of transcript handed over at once; current Claude models have a 1M-token window.
 const contextBudget = 600_000;
@@ -506,7 +509,11 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
       void finishRun(run, 0);
       return;
     }
-    run.limit = setTimeout(() => proc.child.kill(), 900_000);
+    run.limit = setTimeout(() => {
+      run.timedOut = true;
+      if (procs.get(session.id) === proc) procs.delete(session.id);
+      proc.child.kill();
+    }, turnLimitMs);
     const images = message.images || [];
     const body = [message.text, ...(message.files || []).map(file => '@' + file.path)].filter(Boolean).join('\n');
     const content = images.length
