@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using System.Web.Script.Serialization;
+using System.Windows.Forms;
 using Microsoft.Win32;
 
 // Double-click launcher for the frozen uni-agent package.
@@ -39,6 +41,25 @@ internal static class Program
         {
             // Notifications still work as plain toasts if the registry is read-only.
         }
+    }
+
+    // Keep the default window comfortably inside the current work area and center it.
+    // The configured size is an upper bound, so smaller screens and display scaling
+    // cannot push part of the interface off screen.
+    private static int[] WindowGeometry(string configured)
+    {
+        Rectangle area;
+        try { area = Screen.PrimaryScreen.WorkingArea; }
+        catch { area = new Rectangle(0, 0, 1280, 800); }
+        int width = 1280, height = 800, parsed;
+        string[] parts = (configured ?? "").Split(',');
+        if (parts.Length == 2 && int.TryParse(parts[0].Trim(), out parsed) && parsed >= 640) width = parsed;
+        if (parts.Length == 2 && int.TryParse(parts[1].Trim(), out parsed) && parsed >= 480) height = parsed;
+        width = Math.Min(width, Math.Max(640, (int)(area.Width * 0.92)));
+        height = Math.Min(height, Math.Max(480, (int)(area.Height * 0.92)));
+        int x = area.Left + Math.Max(0, (area.Width - width) / 2);
+        int y = area.Top + Math.Max(0, (area.Height - height) / 2);
+        return new int[] { width, height, x, y };
     }
 
     // A notification click launches uni-agent://session/<id>. Only accept the
@@ -143,8 +164,9 @@ internal static class Program
             if (project.Length > 0) start.EnvironmentVariables["CC_SIDEBAR_DEFAULT_PROJECT"] = project;
             string edge = Environment.ExpandEnvironmentVariables(get("edge"));
             if (edge.Length > 0) start.EnvironmentVariables["CC_SIDEBAR_EDGE"] = edge;
-            string size = get("windowSize");
-            if (size.Length > 0) start.EnvironmentVariables["CC_SIDEBAR_WINDOW_SIZE"] = size;
+            int[] geometry = WindowGeometry(get("windowSize"));
+            start.EnvironmentVariables["CC_SIDEBAR_WINDOW_SIZE"] = geometry[0] + "," + geometry[1];
+            start.EnvironmentVariables["CC_SIDEBAR_WINDOW_POSITION"] = geometry[2] + "," + geometry[3];
             start.EnvironmentVariables["CC_SIDEBAR_DESKTOP"] = "1";
             string sessionId = SessionId(args);
             if (sessionId.Length > 0) start.EnvironmentVariables["CC_SIDEBAR_START_SESSION"] = sessionId;

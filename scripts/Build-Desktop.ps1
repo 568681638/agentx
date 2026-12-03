@@ -13,7 +13,7 @@ param(
     [string]$OutputDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist/uni-agent'),
     [string]$NodePath = '',
     [string]$EdgePath = '',
-    [string]$WindowSize = '1440,920',
+    [string]$WindowSize = '1280,800',
     [switch]$CreateShortcut,
     [switch]$NoClean
 )
@@ -76,7 +76,7 @@ if (-not (Test-Path -LiteralPath $csc)) {
 $exe = Join-Path $OutputDir 'uni-agent.exe'
 $cscArgs = @(
     '-nologo', '-target:winexe', '-optimize+', '-codepage:65001',
-    "-out:$exe", "-win32icon:$icon", '-r:System.Web.Extensions.dll',
+    "-out:$exe", "-win32icon:$icon", '-r:System.Web.Extensions.dll', '-r:System.Windows.Forms.dll', '-r:System.Drawing.dll',
     (Join-Path $source 'desktop\DesktopLauncher.cs')
 )
 & $csc $cscArgs

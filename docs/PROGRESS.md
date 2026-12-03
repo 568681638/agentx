@@ -248,3 +248,8 @@
 - **模型列表**：Claude 适配器不再只硬编码 `sonnet / opus / haiku`。每次读取选项时从 `CLAUDE_CONFIG_DIR/settings.json`（默认 `~/.claude/settings.json`）的 `modelPicker.options` 读取自定义模型和显示名，与内置别名合并；`--model`、`set_model` 和 `set_session_option` 的校验都使用这份动态列表。终端里配置的 DeepSeek 模型现在会出现在底部和侧栏的模型菜单、`/model` 补全以及回复的模型标注里；改设置后无需重启服务，下一次读取选项就会生效。
 - **通知点击**：桌面启动器注册 `uni-agent://` 协议。存在桌面包时，回复完成通知的链接改为 `uni-agent://session/<会话 ID>`；点击后启动器把会话 ID 交给本机服务，服务记录一个待处理的 UI 动作，打开或聚焦 uni-agent 窗口。已打开的页面每 2 秒取一次 `take_ui_action`，用现有的链接会话逻辑切到对应会话；如果窗口未打开，`--desktop` 同时用 `?session=` 启动窗口，冷启动也能直达。找不到桌面包时保留原来的 Codex 深链接。
 - 验证：直接调用 Claude 适配器的 `options()` 和临时服务上的 `list_agents` 都返回 `DeepSeek V4.1 Flash`、`DeepSeek V4 Pro`；`set_option` 校验接受这两个 ID、拒绝未知值。临时服务上 POST `/api/ui/open-session` 后 `take_ui_action` 返回一次动作、再次调用返回 null，非法 ID 返回 400。桌面启动器用 csc 重新编译通过并注册协议，注册命令指向新的 `dist/uni-agent/uni-agent.exe`。实时服务仍有回复在跑，模型列表和通知跳转会在服务重启、页面获得焦点重载后生效。
+
+## 2026-12-03：桌面窗口默认尺寸与位置
+
+- 默认窗口从 `1440,920` 改为 `1280,800`，启动器再按当前主屏工作区的 92% 设上限，并把窗口居中；高分屏缩放或小屏下不会再把界面底部/右侧裁掉。实测本机工作区 `1280x672`，窗口落在 `51,27`、`1177x618`。
+- `--window-position` 和 `--window-size` 都从启动器传给 `server.mjs --desktop`；启动器引用 `System.Windows.Forms`/`System.Drawing` 读取工作区，构建脚本已加对应 csc 引用。

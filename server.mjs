@@ -684,13 +684,15 @@ function desktopLauncherPath() {
 async function openDesktopWindow(target) {
   const edge = await edgeExecutable();
   if (!edge) return openWithSystem(target);
-  const size = /^\d{3,5},\d{3,5}$/.test(process.env.CC_SIDEBAR_WINDOW_SIZE || '') ? process.env.CC_SIDEBAR_WINDOW_SIZE : '1440,920';
+  const size = /^\d{3,5},\d{3,5}$/.test(process.env.CC_SIDEBAR_WINDOW_SIZE || '') ? process.env.CC_SIDEBAR_WINDOW_SIZE : '1280,800';
+  const position = /^-?\d{1,5},-?\d{1,5}$/.test(process.env.CC_SIDEBAR_WINDOW_POSITION || '') ? process.env.CC_SIDEBAR_WINDOW_POSITION : '';
   const child = spawn(edge, [
     '--app=' + target,
     '--user-data-dir=' + join(directory, '..', 'desktop-profile'),
     '--no-first-run',
     '--no-default-browser-check',
     '--window-size=' + size,
+    ...(position ? ['--window-position=' + position] : []),
   ], { detached: true, stdio: 'ignore', windowsHide: false });
   child.on('error', () => openWithSystem(target));
   child.unref();
