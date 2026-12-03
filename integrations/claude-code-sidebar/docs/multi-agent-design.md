@@ -38,7 +38,7 @@
     { "role": "assistant", "agent": "codex", "model": "gpt-6.2-sol",
       "items": [ /* 统一事件：text / thinking / tool / note */ ], "text": "…", "usage": {}, "cost": 0 }
   ],
-  "importedFrom": { "agent": "codex", "id": "…" }   // 可选
+  "importedFrom": { "agent": "codex", "id": "…" }   // 可选；导入来源
 }
 ```
 
@@ -112,7 +112,7 @@
 1. **统一记录和适配器层**：把 Claude 抽进 `agents/claude.mjs`，加上旧会话升级和备份。功能和现有会话行为不变。
 2. **Codex 适配器和 agent 选择器**：新会话可以选 Codex，审批走卡片。
 3. **切换补增量**：同一会话切换 agent，回复标注 agent 和模型。
-4. **导入统一化**：任何来源导入后都可以选任意 agent 接着聊。
+4. **导入统一化（2026-12-03 改为细转换）**：任何来源导入后都可以选任意 agent 接着聊。导入沿用原生会话 ID，并把来源记为该 agent 的原生会话（`synced = 消息数`），所以同一来源只导入一次；导入时保留完整历史（工具调用、思考和图片）。
 
 每一步都在开发副本（端口 47822，数据目录 `%LOCALAPPDATA%\ClaudeCodeSidebar-dev`）里验证，不影响正式版。验证结果见 [PROGRESS.md](PROGRESS.md)。
 
@@ -191,3 +191,16 @@
 - 启动链：`codex-cc.exe` 读取 `desktop.json`（Node、Edge、端口、数据目录、窗口尺寸），设置环境变量后运行 `server.mjs --desktop`；后者确保本机服务已启动，再用 Edge `--app=http://127.0.0.1:<port>/` 打开无地址栏窗口，浏览器配置放在数据目录的 `desktop-profile`。Edge 缺失时退回系统默认浏览器。
 - 服务端仍只监听 `127.0.0.1`，页面和 API 的鉴权方式不变；`/favicon.ico` 和 `/assets/claude-code.png` 是不需要令牌的静态资源，但同样校验 Host。
 - 包是代码快照，不是安装器：更新源码后重新运行 `Build-Desktop.ps1`。加 `-CreateShortcut` 可创建桌面快捷方式。
+
+## 11. 导入：接管来源 + 细转换（2026-12-03）
+
+导入仍然接管来源的原生会话，只是读取时不再只取对话文字。
+
+- **绑定**：应用会话沿用原生会话 ID，`native[agent] = { id, synced: 消息数 }`，`importedFrom: { agent, id }`。来源 agent 直接续聊自己的原生会话，无需补历史；其他 agent 第一次使用时收到整段转写记录。
+- **一次性**：导入后来源原生会话归本应用所有，从导入列表里隐藏；重复导入返回 `imported: false`。应用里的普通会话同理，它们的原生会话不会被列出来。
+- **细转换**：导入时保留完整内容。
+  - Claude：按原生 jsonl 的 `assistant` 内容块保留 `text`、`thinking`、`tool_use`；`tool_result` 回填到对应工具条目（显示字段截断，完整参数和输出写进 `uploads/<会话>/tool-data/`），工具结果里的图片存到 `uploads/<会话>/tool-images/`。用户消息中的 base64 图片保留在 `message.images`。
+  - Codex：保留 `message` 的文字、`reasoning` 的摘要、`function_call` / `custom_tool_call` / `local_shell_call` 的输入与 `*_output` 的结果，以及结果里的 `input_image` 图片。`event_msg` 等重复事件跳过。
+  - 两类工具条目都与实时会话同形（`type: 'tool'`、`name`、`detail`、`input`、`result`、`rawRef` 等），页面可以显示工具卡片，切换 agent 时 `transcriptTurns` 也能拿到完整内容。
+- **过滤**：斜杠命令（`<command-message>` / `<command-name>`）、`[Request interrupted by user]`、`system-reminder`、Codex 的 `environment_context` 等注入内容不进入统一记录。
+- **旧导入**：此前导入的会话仍保留 `native.<agent>` 绑定，继续按原方式续聊；如果旧导入的记录已经缩水，删除该会话后来源会重新出现在导入列表里，可以重新导入获得完整版本。

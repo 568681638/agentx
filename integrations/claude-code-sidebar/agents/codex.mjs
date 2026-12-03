@@ -53,16 +53,62 @@ async function codexThreadNames() {
 const codexText = content => Array.isArray(content)
   ? content.filter(part => typeof part?.text === 'string').map(part => part.text).join('\n\n').trim() : '';
 
+// Tool output is stored either as a string or as an array of Response API parts.
+function codexOutput(output) {
+  let parts = output;
+  if (parts && typeof parts === 'object' && !Array.isArray(parts)) parts = parts.content ?? parts.output ?? parts;
+  if (typeof parts === 'string') {
+    try {
+      const parsed = JSON.parse(parts);
+      if (Array.isArray(parsed)) parts = parsed;
+    } catch {}
+  }
+  if (!Array.isArray(parts)) return { text: typeof parts === 'string' ? parts : String(parts ?? ''), images: [] };
+  const text = parts.filter(part => typeof part?.text === 'string').map(part => part.text).join('\n').trim();
+  const images = parts.filter(part => part?.type === 'image' || part?.type === 'input_image')
+    .map(part => part.image_url ?? part.url).filter(url => typeof url === 'string');
+  return { text, images };
+}
+
+function codexToolInput(item) {
+  if (item.type === 'local_shell_call') return item.action?.command ?? item.action ?? '';
+  return item.arguments ?? item.input ?? item.action?.command ?? '';
+}
+
+function parsedInput(input) {
+  if (typeof input !== 'string') return input;
+  try { return JSON.parse(input); } catch { return input; }
+}
+
+function codexToolDetail(input) {
+  const value = parsedInput(input);
+  const command = value?.command ?? value?.cmd ?? value?.file_path ?? value?.path ?? value?.query ?? value?.prompt;
+  if (typeof command === 'string' && command) return clip(command.split('\n')[0], 200);
+  const text = typeof input === 'string' ? input : JSON.stringify(input ?? '');
+  return clip(text.split('\n')[0], 200);
+}
+
+// Reads a native Codex rollout into unified messages. Import keeps everything Codex handed to the
+// model: text, reasoning summaries, every tool call with its input and output, and images.
 async function readCodexChat(file, names, summary = false) {
   const input = createReadStream(file.path, { encoding: 'utf8' });
   const lines = createInterface({ input, crlfDelay: Infinity });
-  const turns = [];
+  const messages = [];
   const tools = new Map();
+  let current = null;
   let project = '';
   let firstPrompt = '';
+  let model = '';
   const assistant = () => {
-    if (turns.at(-1)?.role !== 'assistant') turns.push({ role: 'assistant', parts: [] });
-    return turns.at(-1);
+    if (!current) current = { role: 'assistant', agent: 'codex', items: [], text: '' };
+    if (!current.model && model) current.model = model;
+    return current;
+  };
+  const flush = () => {
+    if (!current) return;
+    current.text = current.items.filter(item => item.type === 'text').map(item => item.text).join('\n\n').trim();
+    if (current.items.length || current.text) messages.push(current);
+    current = null;
   };
   try {
     for await (const line of lines) {
@@ -75,38 +121,70 @@ async function readCodexChat(file, names, summary = false) {
         if (typeof item.cwd === 'string' && isAbsolute(item.cwd)) project = item.cwd.replace(/^[a-z](?=:)/, letter => letter.toUpperCase());
         continue;
       }
+      if (entry.type === 'turn_context') {
+        if (typeof item.model === 'string') model = item.model;
+        continue;
+      }
       if (entry.type !== 'response_item') continue;
       if (item.type === 'message' && item.role === 'user') {
         const text = codexText(item.content);
-        const images = Array.isArray(item.content) ? item.content.filter(part => part?.type === 'input_image').length : 0;
-        if ((!text && !images) || codexInjected.test(text)) continue;
+        const images = Array.isArray(item.content) ? item.content.filter(part => part?.type === 'input_image' || part?.type === 'local_image') : [];
+        if ((!text && !images.length) || codexInjected.test(text)) continue;
         if (!firstPrompt) firstPrompt = (text || '[图片]').replace(/\s+/g, ' ').slice(0, 80);
         if (summary && project) break;
-        turns.push({ role: 'user', text: [text, images ? `[附带 ${images} 张图片，导入时未保留]` : ''].filter(Boolean).join('\n\n') });
-      } else if (summary || !turns.length) {
+        const parsed = [];
+        for (const part of images) {
+          const match = typeof part.image_url === 'string' && /^data:([^;,]+);base64,(.+)$/.exec(part.image_url);
+          if (match && match[2].length <= 8_000_000) parsed.push({ media_type: match[1], data: match[2] });
+        }
+        if (summary) continue;
+        flush();
+        messages.push({ role: 'user', text, ...(parsed.length ? { images: parsed } : {}) });
+      } else if (summary || !messages.length) {
         continue;
       } else if (item.type === 'message' && item.role === 'assistant') {
         const text = codexText(item.content);
-        if (text) assistant().parts.push(text);
-      } else if (['function_call', 'custom_tool_call', 'local_shell_call'].includes(item.type)) {
-        const call = item.arguments ?? item.input ?? item.action?.command ?? '';
-        const note = { text: `〔Codex 工具 ${item.name || 'shell'}〕${clip(typeof call === 'string' ? call : JSON.stringify(call), 400)}` };
-        assistant().parts.push(note);
-        if (item.call_id) tools.set(item.call_id, note);
+        if (text) assistant().items.push({ type: 'text', text });
+      } else if (item.type === 'reasoning') {
+        const parts = Array.isArray(item.summary) && item.summary.length ? item.summary : item.content;
+        const text = Array.isArray(parts) ? parts.filter(part => typeof part?.text === 'string').map(part => part.text).join('\n\n').trim() : '';
+        if (text) assistant().items.push({ type: 'thinking', text, id: randomUUID() });
+      } else if (['function_call', 'custom_tool_call', 'local_shell_call', 'mcp_tool_call', 'web_search_call'].includes(item.type)) {
+        const rawInput = item.type === 'web_search_call' ? (item.action ?? item.query ?? '') : codexToolInput(item);
+        const tool = {
+          type: 'tool',
+          id: item.call_id ?? item.id ?? randomUUID(),
+          name: item.name ?? (item.type === 'local_shell_call' ? 'shell' : item.type === 'web_search_call' ? 'WebSearch' : 'tool'),
+          detail: codexToolDetail(rawInput),
+          input: clip(typeof rawInput === 'string' ? rawInput : JSON.stringify(rawInput, null, 2), 4000),
+        };
+        attachRaw(tool, { input: parsedInput(rawInput) });
+        tools.set(tool.id, tool);
+        assistant().items.push(tool);
       } else if (['function_call_output', 'custom_tool_call_output'].includes(item.type)) {
-        const note = tools.get(item.call_id);
-        const output = typeof item.output === 'string' ? item.output : JSON.stringify(item.output?.content ?? item.output ?? '');
-        if (note) note.text += `\n结果：${clip(output, 400)}`;
+        const tool = tools.get(item.call_id);
+        if (!tool) continue;
+        const { text, images } = codexOutput(item.output);
+        tool.result = clip(text, 20000);
+        const exit = /"exit_code"\s*:\s*(-?\d+)/.exec(text);
+        tool.isError = Boolean(exit && Number(exit[1]) !== 0);
+        if (tool.raw) Object.assign(tool.raw, { result: text + (images.length ? `\n[${images.length} 张图片]` : ''), isError: tool.isError });
+        if (!tool.isError && images.length) tool.hideResult = true;
+        const sources = images.map(url => {
+          const match = /^data:([^;,]+);base64,(.+)$/.exec(url);
+          return match ? { type: 'image', source: { type: 'base64', media_type: match[1], data: match[2] } } : null;
+        }).filter(Boolean);
+        if (sources.length) Object.defineProperty(tool, 'toolImages', { value: sources, configurable: true, enumerable: false });
       }
     }
   } finally {
     lines.close();
     input.destroy();
   }
+  flush();
   if (!firstPrompt || !project) return null;
   const title = (names.get(file.id) || firstPrompt).slice(0, 80);
-  return { id: file.id, title, project, updated: file.updated, messages: summary ? [] : turns.map(turn => turn.role === 'user' ? turn
-    : { role: 'assistant', agent: 'codex', text: turn.parts.map(part => typeof part === 'string' ? part : part.text).join('\n\n') || '（这一轮没有文字回复）' }) };
+  return { id: file.id, title, project, updated: file.updated, messages: summary ? [] : messages };
 }
 
 export function createCodexAgent({ uploads, bump, finishRun, raw, projectContext }) {
@@ -554,7 +632,7 @@ export function createCodexAgent({ uploads, bump, finishRun, raw, projectContext
     if (!file) throw new Error('找不到这条 Codex 会话。');
     const chat = await readCodexChat(file, await codexThreadNames());
     if (!chat?.messages.length) throw new Error('这条 Codex 会话没有可导入的对话。');
-    // The thread itself is resumed, so Codex keeps its full original context.
+    // The thread already holds this history, so it is marked as fully synced.
     return { ...chat, native: { id, synced: chat.messages.length } };
   }
 

@@ -49,13 +49,44 @@ export async function nativeSessionFiles() {
   return files.flat().filter(Boolean).sort((a, b) => b.updated - a.updated);
 }
 
+const injectedText = /^(?:<(?:local-command-|command-name>|command-message>|system-reminder>)|\[Request interrupted by user)/;
+
+// The same item shape the live event stream produces, so imported tool calls render like new ones.
+function toolItem(block) {
+  const input = block.input || {};
+  const detail = block.name === 'AskUserQuestion' ? input.questions?.[0]?.question : input.command ?? input.file_path ?? input.pattern ?? input.path ?? input.url ?? input;
+  const item = { type: 'tool', id: block.id, name: block.name, detail: clip(typeof detail === 'string' ? detail.split('\n')[0] : detail, 200) };
+  if (!['Write', 'Edit', 'MultiEdit', 'TodoWrite', 'AskUserQuestion'].includes(block.name)) item.input = clip(typeof (input.command ?? input.prompt) === 'string' ? (input.command ?? input.prompt) : JSON.stringify(input, null, 2), 4000);
+  if (block.name === 'Write' && typeof input.content === 'string') item.content = clip(input.content, 20000);
+  if (block.name === 'Edit' && typeof input.new_string === 'string') item.diff = { old: clip(input.old_string ?? '', 3000), new: clip(input.new_string ?? '', 3000) };
+  if (block.name === 'MultiEdit' && Array.isArray(input.edits)) item.diff = { old: clip(input.edits.map(edit => edit.old_string ?? '').join('\n⋯\n'), 3000), new: clip(input.edits.map(edit => edit.new_string ?? '').join('\n⋯\n'), 3000) };
+  if (block.name === 'TodoWrite' && Array.isArray(input.todos)) item.todos = input.todos.slice(0, 30).map(todo => ({ content: clip(todo.content || '', 200), status: todo.status }));
+  attachRaw(item, { input });
+  return item;
+}
+
+// Reads a native Claude transcript into unified messages. Import keeps everything Claude handed to
+// the model: text, thinking, every tool call with its complete input and output, and images.
 async function readNativeChat(file, summary = false) {
   const input = createReadStream(file.path, { encoding: 'utf8' });
   const lines = createInterface({ input, crlfDelay: Infinity });
   const messages = [];
+  const tools = new Map();
+  let current = null;
   let firstPrompt = '';
   let title = '';
   let project = '';
+  const assistant = model => {
+    if (!current) current = { role: 'assistant', agent: 'claude', items: [], text: '' };
+    if (!current.model && model && model !== '<synthetic>') current.model = model;
+    return current;
+  };
+  const flush = () => {
+    if (!current) return;
+    current.text = current.items.filter(item => item.type === 'text').map(item => item.text).join('\n\n').trim();
+    messages.push(current);
+    current = null;
+  };
   try {
     for await (const line of lines) {
       let entry;
@@ -63,20 +94,67 @@ async function readNativeChat(file, summary = false) {
       if (!entry || entry.isSidechain || entry.sessionId !== file.id) continue;
       if (entry.type === 'custom-title' && typeof entry.customTitle === 'string') title = entry.customTitle;
       if (entry.type !== 'user' && entry.type !== 'assistant') continue;
-      if (entry.isMeta || entry.isVisibleInTranscriptOnly || entry.toolUseResult || entry.message?.role !== entry.type) continue;
-      const content = entry.message.content;
-      const text = (typeof content === 'string' ? content : Array.isArray(content)
-        ? content.filter(part => part?.type === 'text' && typeof part.text === 'string').map(part => part.text).join('\n\n') : '').trim();
-      if (!text || /^<(?:local-command-|command-name>|system-reminder>)/.test(text)) continue;
+      if (entry.isMeta || entry.isVisibleInTranscriptOnly || entry.message?.role !== entry.type) continue;
       if (!project && typeof entry.cwd === 'string' && isAbsolute(entry.cwd)) project = entry.cwd;
-      if (entry.type === 'user' && !firstPrompt) firstPrompt = text.replace(/\s+/g, ' ').slice(0, 80);
       if (summary && firstPrompt && project) break;
-      if (!summary) messages.push(entry.type === 'user' ? { role: 'user', text } : { role: 'assistant', agent: 'claude', text });
+      const content = entry.message.content;
+      const blocks = typeof content === 'string' ? [{ type: 'text', text: content }] : Array.isArray(content) ? content : [];
+      if (summary) {
+        if (entry.type === 'user' && !firstPrompt) {
+          const text = blocks.filter(block => block.type === 'text' && typeof block.text === 'string').map(block => block.text).join('\n\n').trim();
+          if (text && !injectedText.test(text)) firstPrompt = text.replace(/\s+/g, ' ').slice(0, 80);
+        }
+        continue;
+      }
+      if (entry.type === 'assistant') {
+        for (const block of blocks) {
+          if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) {
+            assistant(entry.message.model).items.push({ type: 'text', text: block.text.trim() });
+          } else if (block.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim()) {
+            assistant(entry.message.model).items.push({ type: 'thinking', text: block.thinking.trim(), id: randomUUID() });
+          } else if (block.type === 'tool_use' && typeof block.id === 'string') {
+            const item = toolItem(block);
+            tools.set(item.id, item);
+            assistant(entry.message.model).items.push(item);
+          }
+        }
+        continue;
+      }
+      let text = '';
+      const images = [];
+      for (const block of blocks) {
+        if (block.type === 'tool_result') {
+          const tool = tools.get(block.tool_use_id);
+          if (!tool) continue;
+          const parts = Array.isArray(block.content) ? block.content.filter(part => part?.type === 'text').map(part => part.text ?? '').join('\n') : block.content;
+          tool.result = clip(parts ?? '', 20000);
+          tool.isError = Boolean(block.is_error);
+          const toolImages = Array.isArray(block.content)
+            ? block.content.filter(part => part?.type === 'image' && part.source?.type === 'base64' && typeof part.source.data === 'string')
+            : [];
+          if (tool.raw) Object.assign(tool.raw, { result: (parts ?? '') + (toolImages.length ? `\n[${toolImages.length} 张图片]` : ''), isError: tool.isError });
+          if (!tool.isError && (tool.content !== undefined || tool.diff)) tool.hideResult = true;
+          if (toolImages.length) Object.defineProperty(tool, 'toolImages', { value: toolImages, configurable: true, enumerable: false });
+        } else if (block.type === 'text' && typeof block.text === 'string') {
+          const value = block.text.trim();
+          if (value && !injectedText.test(value)) text = text ? text + '\n\n' + value : value;
+        } else if (block.type === 'image' && block.source?.type === 'base64' && typeof block.source.data === 'string' &&
+                   typeof block.source.media_type === 'string' && block.source.data.length <= 8_000_000) {
+          images.push({ media_type: block.source.media_type, data: block.source.data });
+        }
+      }
+      // Tool results arrive as user entries too; only actual user speech starts a new turn.
+      if (!text && !images.length) continue;
+      if (entry.toolUseResult) continue;
+      if (!firstPrompt) firstPrompt = (text || '[图片]').replace(/\s+/g, ' ').slice(0, 80);
+      flush();
+      messages.push({ role: 'user', text, ...(images.length ? { images } : {}) });
     }
   } finally {
     lines.close();
     input.destroy();
   }
+  flush();
   return firstPrompt && project ? { id: file.id, title: title.trim().slice(0, 80) || firstPrompt, project, updated: file.updated, messages } : null;
 }
 
@@ -238,20 +316,11 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
             run.items.push({ type: block.type, text: value, ...(block.type === 'thinking' ? { id: randomUUID() } : {}) });
           }
         } else if (block.type === 'tool_use') {
-          const input = block.input || {};
-          const detail = block.name === 'AskUserQuestion' ? input.questions?.[0]?.question : input.command ?? input.file_path ?? input.pattern ?? input.path ?? input.url ?? input;
-          const item = { type: 'tool', id: block.id, name: block.name, detail: clip(typeof detail === 'string' ? detail.split('\n')[0] : detail, 200) };
           if (!event.parent_tool_use_id && fileEditTools.has(block.name)) {
-            const path = input.file_path ?? input.notebook_path;
+            const path = block.input?.file_path ?? block.input?.notebook_path;
             if (typeof path === 'string' && path) run.editPaths.set(block.id, path);
           }
-          if (!['Write', 'Edit', 'MultiEdit', 'TodoWrite', 'AskUserQuestion'].includes(block.name)) item.input = clip(typeof (input.command ?? input.prompt) === 'string' ? (input.command ?? input.prompt) : JSON.stringify(input, null, 2), 4000);
-          if (block.name === 'Write' && typeof input.content === 'string') item.content = clip(input.content, 20000);
-          if (block.name === 'Edit' && typeof input.new_string === 'string') item.diff = { old: clip(input.old_string ?? '', 3000), new: clip(input.new_string, 3000) };
-          if (block.name === 'MultiEdit' && Array.isArray(input.edits)) item.diff = { old: clip(input.edits.map(edit => edit.old_string ?? '').join('\n⋯\n'), 3000), new: clip(input.edits.map(edit => edit.new_string ?? '').join('\n⋯\n'), 3000) };
-          if (block.name === 'TodoWrite' && Array.isArray(input.todos)) item.todos = input.todos.slice(0, 30).map(todo => ({ content: clip(todo.content || '', 200), status: todo.status }));
-          attachRaw(item, { input });
-          run.items.push(item);
+          run.items.push(toolItem(block));
         }
       }
     } else if (event.type === 'user') {
@@ -484,6 +553,7 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
     if (!file) throw new Error('找不到这条本机 Claude Code 会话。');
     const chat = await readNativeChat(file);
     if (!chat?.messages.length) throw new Error('这条会话没有可导入的对话。');
+    // The native session already holds this history, so it is marked as fully synced.
     return { ...chat, native: { id, synced: chat.messages.length } };
   }
 

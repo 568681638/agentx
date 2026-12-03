@@ -278,7 +278,7 @@ async function allSessions() {
 
 const agentOf = id => agents[id] || agents.claude;
 
-// Native sessions already held by a session here are not offered for import again.
+// Native sessions that an app session is actively continuing are not offered for import again.
 async function ownedNativeIds(agent) {
   const owned = new Set((await readdir(directory).catch(() => [])).filter(name => name.endsWith('.json')).map(name => name.slice(0, -5).toLowerCase()));
   for (const session of await allSessions()) {
@@ -293,7 +293,7 @@ async function listHistory(agent, query) {
 }
 
 // Imported history becomes an ordinary session. The source agent resumes its own native session;
-// any other agent receives the transcript the first time it is used.
+// any other agent receives the fine-converted transcript the first time it is used.
 async function importSession(agent, id) {
   if (typeof id !== 'string' || !nativeIdPattern.test(id)) throw new Error('无效的会话 ID。');
   if (agent === 'codex') id = id.toLowerCase();
@@ -303,6 +303,10 @@ async function importSession(agent, id) {
   const project = await resolveProject(chat.project).catch(() => {
     throw new Error('会话的项目目录已不存在：' + chat.project);
   });
+  const items = chat.messages.flatMap(message => message.items || []);
+  // Tool output and images live in their own files, so the transcript stays small.
+  await saveImportedImages(id, items);
+  await raw.save(id, items).catch(error => void serviceLog('Could not save imported tool details: ' + error.message));
   const session = {
     version: 2, id, title: chat.title, project, updated: chat.updated || Date.now(), agent,
     mode: 'manual', model: '', effort: '', options: {}, native: { [agent]: chat.native },
@@ -650,16 +654,16 @@ async function notifyReplyComplete(session) {
   worker.unref();
 }
 
-async function saveToolImages(run, images) {
-  const folder = join(uploads, run.session.id, 'tool-images');
+async function writeToolImages(sessionId, images, state) {
+  const folder = join(uploads, sessionId, 'tool-images');
   const previews = [];
   for (const { source } of images.slice(0, 5)) {
     if (source?.type !== 'base64' || !imageTypes.includes(source.media_type) ||
         typeof source.data !== 'string' || !source.data || source.data.length > 8_000_000 ||
         !/^[A-Za-z0-9+/]+={0,2}$/.test(source.data)) continue;
     const data = Buffer.from(source.data, 'base64');
-    if ((run.previewBytes || 0) + data.length > 16_000_000) break;
-    run.previewBytes = (run.previewBytes || 0) + data.length;
+    if ((state.previewBytes || 0) + data.length > 16_000_000) break;
+    state.previewBytes = (state.previewBytes || 0) + data.length;
     const file = randomUUID() + '.' + source.media_type.split('/')[1];
     try {
       await mkdir(folder, { recursive: true });
@@ -670,6 +674,24 @@ async function saveToolImages(run, images) {
     }
   }
   return previews;
+}
+
+async function saveToolImages(run, images) {
+  return writeToolImages(run.session.id, images, run);
+}
+
+// Imported tool results may carry images too; they are stored next to the copied transcript.
+async function saveImportedImages(sessionId, items) {
+  const state = {};
+  for (const item of items) {
+    const images = item.toolImages;
+    if (!Array.isArray(images) || !images.length) continue;
+    const previews = await writeToolImages(sessionId, images, state);
+    if (previews.length) {
+      item.images = previews;
+      if (item.imageCount === undefined) item.imageCount = images.length;
+    }
+  }
 }
 
 async function captureRewindFiles(project, paths) {
