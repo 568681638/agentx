@@ -6,7 +6,7 @@ if [ "$(uname -s)" != Darwin ]; then
     exit 1
 fi
 
-repo_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/../.." && pwd -P)
+repo_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
 
 if [ "$#" -eq 0 ]; then
     exec python3 "$repo_dir/install.py" --plugin-only
@@ -27,7 +27,7 @@ from urllib.parse import quote
 from uuid import uuid4
 
 repo = Path(sys.argv[1])
-server = " " + str(repo / "integrations" / "claude-code-sidebar" / "server.mjs")
+server = " " + str(repo / "server.mjs")
 
 
 def processes():

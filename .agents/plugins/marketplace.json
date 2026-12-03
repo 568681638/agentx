@@ -8,7 +8,7 @@
       "name": "claude-code-sidebar",
       "source": {
         "source": "local",
-        "path": "./integrations/claude-code-sidebar"
+        "path": "./"
       },
       "policy": {
         "installation": "AVAILABLE",

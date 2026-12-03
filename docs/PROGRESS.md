@@ -17,7 +17,7 @@
 | 代码 | `D:\claude\projects\codex\ai-agent`（分支 main，**改动未提交**） | `D:\claude\projects\codex\ai-agent-multi-agent`（worktree，分支 `multi-agent`） |
 | 地址 | http://127.0.0.1:47821/ | http://127.0.0.1:47822/ |
 | 数据 | `%LOCALAPPDATA%\ClaudeCodeSidebar` | `%LOCALAPPDATA%\ClaudeCodeSidebar-dev`（`CC_SIDEBAR_HOME`） |
-| 启动 | `node integrations/claude-code-sidebar/server.mjs --open`（需设 `CC_SIDEBAR_DEFAULT_PROJECT`、`CC_SIDEBAR_CLAUDE_EXECUTABLE`） | `integrations/claude-code-sidebar/Start-DevServer.ps1` |
+| 启动 | `node server.mjs --open`（需设 `CC_SIDEBAR_DEFAULT_PROJECT`、`CC_SIDEBAR_CLAUDE_EXECUTABLE`） | `scripts/Start-DevServer.ps1` |
 
 - 多 agent 开发只在开发版里做。正式版只修用户报告的 bug。
 - 正式版修复后，要同步到开发分支（见下面的提交记录）。
@@ -233,3 +233,11 @@
 - 底部发送框和右侧「对话」里的两个 `composer-close` 都改为绝对定位在输入框右上角（`top:5px; right:5px`，28px 热区），不再挤在底部工具条里和发送按钮相邻；工具条现在以发送按钮收尾，左右更平衡。
 - 输入框右侧内边距加到 34px，附件缩略图行也留出同样的右侧空间，长文本和图片都不会钻到按钮下面；两个副本共用同一套 `:is(#composer-close, [data-role=composer-close])` 样式，右侧副本此前缺少的尺寸/悬停样式一并补齐。
 - 验证：无头 Edge 测量按钮相对发送框右边 6px、上边 6px，输入框文本区距按钮左缘 25px；截图确认第一行长文本不会与按钮重叠；原有 58 项检查全部通过。改动尚未提交。
+
+## 2026-12-03：仓库改名为 uni-agent，项目提升到根目录
+
+- **远程仓库**：`568681638/codex-toolkit` 已通过 GitHub API 改名为 `568681638/uni-agent`，本地 `origin` 同步改为 `https://github.com/568681638/uni-agent.git`；旧地址由 GitHub 自动跳转。
+- **根目录结构**：uni-agent 的应用文件从 `integrations/claude-code-sidebar/` 整体上移到仓库根目录：`chat.html`、`server.mjs`、`remote.mjs`、`terminal.mjs`、`agents/`、`assets/`、`desktop/`、`vendor/`、`.codex-plugin/`、`AGENTS.md` 和两个运行时 PowerShell 辅助脚本（`Pick-ProjectFolder.ps1`、`Show-ReplyNotification.ps1`）。`docs/` 成为顶层文档目录，`Build-Desktop.ps1`、`Start-DevServer.ps1`、`Reload-ClaudeCodeSidebar.ps1`、`Install-ClaudeCodeSidebar-mac.sh` 移入 `scripts/`；`integrations/feishu-codex/` 改为根目录 `feishu-codex/`。`skills/`、`install.py`、`install-skills.py` 保留在根目录。
+- **路径更新**：插件市场源码指向 `./`；`install.py` 的 `PLUGIN` 指向仓库根、飞书目录指向 `feishu-codex/`；三个 PowerShell 脚本和 macOS 脚本改为从 `scripts/` 的父目录解析仓库根；`Build-Desktop.ps1` 的输出改到根目录 `dist/uni-agent`；`.gitignore` 改为忽略根目录 `.mcp.json`、`dist/` 和 `feishu-codex` 的运行文件。`server.mjs` 本来就按自身位置解析 `assets/`、`vendor/`、`chat.html` 和辅助脚本，文件一起上移后无需修改。
+- **文档**：根 `README.md` 换成 uni-agent 的说明并更新路径；旧的工具包 README 保存为 `docs/toolkit.md`，飞书桥接说明里的路径同步更新。插件内部 ID、市场名、环境变量和数据目录保持不变，已安装插件和会话不需要迁移。
+- 验证：Node/Python/PowerShell/shell 语法检查通过；用临时数据目录在 47901 启动根目录的 `server.mjs --serve`，`/`、`/assets/uni-agent.png`、`/vendor/xterm/xterm.js` 均返回 200，鉴权接口按预期返回 401；`scripts/Build-Desktop.ps1` 从根目录重新打包成功，包内 `chat.html` 与源码哈希一致。改动尚未提交。

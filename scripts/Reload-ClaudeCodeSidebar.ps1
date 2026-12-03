@@ -3,11 +3,11 @@
 # replaces it from the new source once it is idle, and leaves it running while CC is replying.
 $ErrorActionPreference = 'Stop'
 
-$pluginRoot = $PSScriptRoot
+$pluginRoot = Split-Path -Parent $PSScriptRoot
 $manifest = Get-Content -LiteralPath (Join-Path $pluginRoot '.codex-plugin/plugin.json') -Raw | ConvertFrom-Json
 $serverPath = (Resolve-Path -LiteralPath (Join-Path $pluginRoot 'server.mjs')).Path
 $serverArgument = '(?:\s|^)(?:"{0}"|{0})(?=\s|$)' -f [regex]::Escape($serverPath)
-$installer = (Resolve-Path -LiteralPath (Join-Path $pluginRoot '../../install.py')).Path
+$installer = (Resolve-Path -LiteralPath (Join-Path $pluginRoot 'install.py')).Path
 $codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $HOME '.codex' }
 
 function Get-ClaudeSidebarWorkers {

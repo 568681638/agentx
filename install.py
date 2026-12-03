@@ -10,8 +10,8 @@ import sys
 
 
 ROOT = Path(__file__).resolve().parent
-PLUGIN = ROOT / "integrations" / "claude-code-sidebar"
-FEISHU = ROOT / "integrations" / "feishu-codex"
+PLUGIN = ROOT
+FEISHU = ROOT / "feishu-codex"
 FEISHU_JOB = "local.ai-agent.feishu-codex"
 SKILLS = ("feishu-cli", "remote")
 COMPONENTS = (*SKILLS, "codex-cc", "feishu-bridge")
@@ -136,7 +136,7 @@ def register_feishu_at_login(node):
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Install the local ai-agent components for Codex.",
+        description="Install uni-agent and the local Codex components.",
         epilog="By default, install both skills and codex-cc. The Feishu bridge requires an existing "
                "configuration or --feishu-owner and --feishu-profile.",
     )
@@ -211,7 +211,7 @@ def main():
             print(f"Kept existing Feishu configuration: {config_path}")
         if args.feishu_autostart:
             register_feishu_at_login(node)
-        print("Installation complete." + (" Open codex-cc in the Codex desktop app." if install_cc else ""))
+        print("Installation complete." + (" Open uni-agent in the Codex desktop app." if install_cc else ""))
     except (OSError, RuntimeError, ValueError, plistlib.InvalidFileException, subprocess.CalledProcessError) as error:
         parser.exit(1, f"Installation failed: {error}\n")
 

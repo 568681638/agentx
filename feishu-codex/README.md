@@ -15,9 +15,9 @@ python install.py --components feishu-bridge --feishu-owner ou_your_open_id --fe
 python3 install.py --components feishu-bridge --feishu-owner ou_your_open_id --feishu-profile codex-bridge --feishu-project '/path/to/workspace'
 ```
 
-已有 `config.json` 会保留。也可复制 `config.example.json` 后手工填写。运行 `node integrations/feishu-codex/bridge.mjs --check` 检查本机 Codex App Server、项目和聊天。`--smoke` 可进一步检查 Codex 推理。这两项检查都无需发送飞书消息。
+已有 `config.json` 会保留。也可复制 `config.example.json` 后手工填写。运行 `node feishu-codex/bridge.mjs --check` 检查本机 Codex App Server、项目和聊天。`--smoke` 可进一步检查 Codex 推理。这两项检查都无需发送飞书消息。
 
-用 `node integrations/feishu-codex/bridge.mjs` 前台运行，再到飞书机器人私聊输入 `/项目` 验证收发。确认后停止前台实例。换主机时，先停掉旧主机上使用同一飞书应用的桥接实例。Codex 升级后如可执行文件路径发生变化，更新 `config.json` 的 `codex` 字段。
+用 `node feishu-codex/bridge.mjs` 前台运行，再到飞书机器人私聊输入 `/项目` 验证收发。确认后停止前台实例。换主机时，先停掉旧主机上使用同一飞书应用的桥接实例。Codex 升级后如可执行文件路径发生变化，更新 `config.json` 的 `codex` 字段。
 
 ## 登录自启
 

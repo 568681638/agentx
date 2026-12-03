@@ -9,8 +9,8 @@
 param(
     [int]$Port = 47822,
     [string]$DataRoot = (Join-Path $env:LOCALAPPDATA 'ClaudeCodeSidebar-dev'),
-    [string]$DefaultProject = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
-    [string]$OutputDir = (Join-Path $PSScriptRoot 'dist/uni-agent'),
+    [string]$DefaultProject = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path,
+    [string]$OutputDir = (Join-Path (Split-Path -Parent $PSScriptRoot) 'dist/uni-agent'),
     [string]$NodePath = '',
     [string]$EdgePath = '',
     [string]$WindowSize = '1440,920',
@@ -19,7 +19,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$source = $PSScriptRoot
+$source = Split-Path -Parent $PSScriptRoot
 
 if (-not $NodePath) {
     $command = Get-Command node.exe -ErrorAction SilentlyContinue
