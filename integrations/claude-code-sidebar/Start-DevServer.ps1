@@ -1,4 +1,4 @@
-# Start the development copy of codex-cc next to the installed one.
+# Start the development copy of uni-agent next to the installed one.
 # It uses its own port and data folder, so the stable plugin and its sessions are not touched.
 param(
     [int]$Port = 47822,
@@ -26,4 +26,4 @@ if (-not $env:CC_SIDEBAR_CLAUDE_EXECUTABLE -and (Test-Path -LiteralPath $native)
 # --open starts the service when needed, replaces an idle outdated one, and opens the browser.
 & node (Join-Path $PSScriptRoot 'server.mjs') --open
 if ($LASTEXITCODE -ne 0) { throw 'The development service did not start.' }
-Write-Host "codex-cc dev: http://127.0.0.1:$Port/  data: $DataRoot"
+Write-Host "uni-agent dev: http://127.0.0.1:$Port/  data: $DataRoot"

@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="cc-interface-revision" content="__CC_INTERFACE_REVISION__">
 <meta name="cc-local-api" content="__CC_LOCAL_API__">
-<title>codex-cc</title>
+<title>uni-agent</title>
 <link rel="icon" href="/favicon.ico">
 <link rel="stylesheet" href="/vendor/codemirror/codemirror.min.css">
 <link rel="stylesheet" href="/vendor/xterm/xterm.css">
@@ -36,7 +36,7 @@
   @media(prefers-color-scheme:dark) { :root { --base:#22201e; --panel:#292623; --ink:#f2ede7; --muted:#b8ada3; --line:#453f3a; --accent:#db927a; --soft:#412f29; --hover:#34302c; } }
   * { box-sizing:border-box; }
   :root { scrollbar-color:light-dark(#91847a, #817268) transparent; }
-  :is(#messages, #prompt, #tree, #import-results, #menu, #pop, #infoBody,
+  :is(#messages, #prompt, .composer-prompt, #tree, #import-results, #menu, #pop, .composer-pop, #infoBody,
       .rewind-review ul, .fold[data-open=true] > :first-child, .tablewrap, .diff, .perm .plan, .image-stage, pre) {
     scrollbar-width:thin;
   }
@@ -55,22 +55,55 @@
   button:disabled { opacity:.5; cursor:default; }
   small, .muted { color:var(--muted); }
 
-  #directory { position:relative; display:flex; flex-direction:column; container-type:inline-size; min-height:0; padding:14px 8px 10px; border-inline-end:1px solid var(--line); background:var(--panel); }
-  #directory-content { display:flex; flex:1; flex-direction:column; min-height:0; }
+  #directory { position:relative; display:grid; grid-template-columns:42px minmax(0,1fr); min-height:0; container-type:inline-size; border-inline-end:1px solid var(--line); background:var(--panel); }
+  /* A narrow activity rail stays put in both states; the side panel is one of its options. */
+  #activitybar { display:flex; flex-direction:column; align-items:center; gap:3px; min-height:0; padding:8px 5px; }
+  body:not([data-directory-collapsed]) #activitybar { border-inline-end:1px solid var(--line); }
+  .activity { display:grid; place-items:center; flex:none; width:32px; height:32px; padding:0; border-radius:7px; color:var(--muted); }
+  .activity .ico { width:17px; height:17px; }
+  .activity:hover { color:var(--ink); background:var(--hover); }
+  .activity[aria-pressed=true] { color:var(--ink); background:var(--soft); box-shadow:inset 2px 0 0 var(--accent); }
+  #directory-content, #ssh-panel { display:flex; flex-direction:column; min-width:0; min-height:0; padding:14px 8px 10px; }
+  body[data-directory-collapsed] :is(#directory-content, #ssh-panel) { display:none; }
+  #ssh-panel { flex:1; gap:8px; overflow:auto; }
+  .side-head { display:flex; align-items:center; gap:6px; padding:0 2px; }
+  .side-head strong { flex:1; min-width:0; font-size:13px; }
+  .side-head button { display:grid; place-items:center; width:24px; height:24px; padding:0; color:var(--muted); }
+  .side-head button:hover { color:var(--ink); background:var(--hover); }
+  .side-hint { margin:0; color:var(--muted); font-size:11.5px; line-height:1.5; }
+  #ssh-form { display:flex; flex-direction:column; gap:5px; padding-inline:0; }
+  #ssh-form input { min-width:0; padding:5px 7px; border:1px solid var(--line); border-radius:6px; background:var(--base); font-size:12px; }
+  #ssh-form input:focus-visible { outline:2px solid var(--accent); outline-offset:-1px; }
+  #ssh-form button { align-self:flex-end; padding:4px 10px; border:1px solid var(--line); border-radius:6px; font-size:12px; }
+  #ssh-form button:hover:enabled { border-color:var(--accent); }
+  #ssh-feedback { min-height:1.2em; color:var(--muted); font-size:11.5px; overflow-wrap:anywhere; }
+  #ssh-feedback[data-error=true] { color:var(--accent); }
+  .ssh-list { display:flex; flex-direction:column; gap:4px; }
+  .ssh-item { display:flex; align-items:flex-start; gap:5px; padding:6px 6px; border:1px solid var(--line); border-radius:8px; background:var(--base); }
+  .ssh-item-main { flex:1; min-width:0; }
+  .ssh-item-main strong, .ssh-item-main small { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .ssh-item-main strong { font-size:12.5px; }
+  .ssh-item-main small { color:var(--muted); font-size:11px; }
+  .ssh-item-actions { display:flex; flex:none; gap:2px; }
+  .ssh-item-actions button { padding:2px 5px; border-radius:5px; color:var(--muted); font-size:11px; }
+  .ssh-item-actions button:hover { color:var(--ink); background:var(--hover); }
+  .ssh-item-actions button[data-action=delete] { color:var(--accent); }
+  @container (max-width:190px) {
+    .ssh-item { flex-direction:column; align-items:stretch; gap:4px; min-width:0; }
+    .ssh-item-main { min-width:0; }
+    .ssh-item-actions { align-self:flex-end; }
+  }
+  .ssh-empty { padding:8px 4px; color:var(--muted); font-size:12px; }
   .brand { display:flex; align-items:center; gap:2px; padding:0 6px 10px; }
   .brand strong { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:15px; letter-spacing:-.01em; }
   .brand-actions { display:flex; align-items:center; gap:2px; }
   .brand button { color:var(--muted); font-size:12px; }
   .brand button:hover, #directory-menu[aria-expanded=true] { color:var(--ink); background:var(--hover); }
-  :is(#directory-toggle, #directory-menu) { display:grid; place-items:center; flex:none; width:27px; height:27px; padding:0; }
-  #directory-toggle[aria-expanded=false] .directory-chevron { transform:rotate(180deg); transform-origin:15px 12px; }
-  #directory-splitter { position:absolute; inset-block:0; inset-inline-end:-4px; z-index:2; width:7px; cursor:col-resize; touch-action:none; }
+  :is(#directory-menu) { display:grid; place-items:center; flex:none; width:27px; height:27px; padding:0; }
+    #directory-splitter { position:absolute; inset-block:0; inset-inline-end:-4px; z-index:2; width:7px; cursor:col-resize; touch-action:none; }
   #directory-splitter::after { content:""; position:absolute; inset-block:0; inset-inline-start:3px; width:2px; background:var(--accent); opacity:0; }
   #directory-splitter:hover::after, #directory-splitter:focus-visible::after, body[data-directory-resizing] #directory-splitter::after { opacity:.65; }
   body[data-directory-resizing] { cursor:col-resize; user-select:none; }
-  body[data-directory-collapsed] #directory { padding-inline:6px; }
-  body[data-directory-collapsed] .brand { justify-content:center; padding-inline:0; }
-  body[data-directory-collapsed] :is(.brand strong, .brand-actions, #directory-menu) { display:none; }
   @container (max-width:210px) {
     .brand { flex-wrap:wrap; padding-inline:2px; }
     .brand-actions { order:1; flex-basis:100%; }
@@ -135,6 +168,15 @@
   #terminal-panel, main > form { grid-row:3; grid-column:1; }
   body[data-terminal-visible] main > form { display:none; }
   #messages { overflow:auto; padding:22px max(20px, calc((100% - 770px)/2)) 8px; }
+  /* Minimap of the conversation: one tick per user message, click to jump. */
+  #chat-overview { grid-row:2; grid-column:1; justify-self:start; align-self:stretch; position:relative; z-index:3; width:14px; margin-inline-start:3px; opacity:.5; transition:opacity .15s; }
+  #chat-overview[hidden] { display:none; }
+  #chat-overview:hover, #chat-overview:focus-within { opacity:1; }
+  #chat-overview .co-window { position:absolute; inset-inline:1px; border:1px solid var(--line); border-radius:4px; background:color-mix(in srgb, var(--accent) 7%, transparent); pointer-events:none; }
+  #chat-overview .co-tick { position:absolute; inset-inline-start:3px; width:8px; height:3px; padding:0; border:0; border-radius:2px; background:var(--line); transform:translateY(-50%); cursor:pointer; }
+  #chat-overview .co-tick:hover, #chat-overview .co-tick:focus-visible { background:var(--muted); }
+  #chat-overview .co-tick[aria-current=true] { background:var(--accent); }
+  #chat-overview .co-tip { position:absolute; inset-inline-start:17px; z-index:4; width:max-content; max-width:250px; padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:var(--base); color:var(--ink); box-shadow:0 3px 12px #0003; font-size:12px; line-height:1.4; white-space:pre-wrap; overflow:hidden; display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; transform:translateY(-50%); pointer-events:none; }
   #empty { padding:clamp(28px, 14vh, 120px) 0 0; }
   #empty h2 { font-size:clamp(22px,4vw,34px); line-height:1.15; letter-spacing:-.03em; margin:0 0 6px; }
   #empty p { margin:0 0 16px; overflow-wrap:anywhere; }
@@ -326,21 +368,21 @@
   .composer { position:relative; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:8px; }
   .composer:focus-within, .composer[data-drop=true] { border-color:var(--accent); }
   .composer[data-drop=true] { background:var(--soft); }
-  .thumbs { display:flex; flex-wrap:wrap; gap:8px; padding:4px 6px 2px; }
+  .thumbs { display:flex; flex-wrap:wrap; gap:8px; padding:4px 6px 2px; padding-inline-end:34px; }
   .thumb { position:relative; }
   .thumb img { display:block; max-height:72px; max-width:120px; border-radius:8px; border:1px solid var(--line); }
   .thumb button { position:absolute; top:-6px; right:-6px; width:18px; height:18px; padding:0; line-height:16px; border-radius:50%; background:var(--ink); color:var(--base); font-size:11px; }
-  #prompt { display:block; width:100%; min-height:56px; max-height:35vh; resize:none; border:0; outline:0; background:transparent; padding:6px 8px; padding-inline-end:10px; }
+  :is(#prompt, .composer-prompt) { display:block; width:100%; min-height:56px; max-height:min(35vh, 340px); resize:none; overflow-y:auto; border:0; outline:0; background:transparent; padding:6px 8px; padding-inline-end:34px; }
   @media (forced-colors:none) {
     @supports selector(#prompt::-webkit-scrollbar) {
-      #prompt { scrollbar-width:auto; scrollbar-color:auto; }
-      #prompt::-webkit-scrollbar { width:8px; }
-      #prompt::-webkit-scrollbar-track, #prompt::-webkit-scrollbar-thumb { border-inline:2px solid transparent; border-radius:999px; background-clip:padding-box; }
-      #prompt::-webkit-scrollbar-track { background-color:light-dark(#e3ddd6,#3d3731); }
-      #prompt::-webkit-scrollbar-thumb { background-color:light-dark(#a89a8e,#776a60); }
-      #prompt:hover::-webkit-scrollbar-thumb, #prompt:focus::-webkit-scrollbar-thumb { background-color:light-dark(#91847a,#918175); }
-      #prompt::-webkit-scrollbar-thumb:hover, #prompt::-webkit-scrollbar-thumb:active { background-color:light-dark(#7f736a,#a29184); }
-      #prompt::-webkit-scrollbar-button { display:none; }
+      :is(#prompt, .composer-prompt) { scrollbar-width:auto; scrollbar-color:auto; }
+      :is(#prompt, .composer-prompt)::-webkit-scrollbar { width:8px; }
+      :is(#prompt, .composer-prompt)::-webkit-scrollbar-track, :is(#prompt, .composer-prompt)::-webkit-scrollbar-thumb { border-inline:2px solid transparent; border-radius:999px; background-clip:padding-box; }
+      :is(#prompt, .composer-prompt)::-webkit-scrollbar-track { background-color:light-dark(#e3ddd6,#3d3731); }
+      :is(#prompt, .composer-prompt)::-webkit-scrollbar-thumb { background-color:light-dark(#a89a8e,#776a60); }
+      :is(#prompt, .composer-prompt):hover::-webkit-scrollbar-thumb, :is(#prompt, .composer-prompt):focus::-webkit-scrollbar-thumb { background-color:light-dark(#91847a,#918175); }
+      :is(#prompt, .composer-prompt)::-webkit-scrollbar-thumb:hover, :is(#prompt, .composer-prompt)::-webkit-scrollbar-thumb:active { background-color:light-dark(#7f736a,#a29184); }
+      :is(#prompt, .composer-prompt)::-webkit-scrollbar-button { display:none; }
     }
   }
   .bar { display:flex; align-items:center; gap:4px; padding:4px 2px 0; }
@@ -374,19 +416,21 @@
   #queue-preview { position:fixed; z-index:20; padding:8px 10px; color:var(--ink); background:var(--base); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 24px rgba(0,0,0,.18); font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; pointer-events:none; }
   body:not(:has(#queue-list li[aria-describedby=queue-preview]:hover)) #queue-preview[data-trigger=pointer] { visibility:hidden; }
   #send { display:grid; place-items:center; flex:none; width:34px; height:34px; padding:0; border:1px solid transparent; border-radius:11px; background:var(--ink); color:var(--base); }
-  #composer-close { display:grid; place-items:center; flex:none; width:28px; height:28px; padding:0; margin-inline-start:1px; color:var(--muted); border-radius:8px; }
-  #composer-close:hover { color:var(--ink); background:var(--hover); }
-  #composer-close .ico { width:13px; height:13px; }
+  /* The dismiss control floats in the composer's top-right corner, so it reads
+     as a corner action instead of crowding the send button in the bottom bar. */
+  :is(#composer-close, [data-role=composer-close]) { position:absolute; top:5px; right:5px; z-index:2; display:grid; place-items:center; width:28px; height:28px; padding:0; color:var(--muted); border-radius:8px; }
+  :is(#composer-close, [data-role=composer-close]):hover { color:var(--ink); background:var(--hover); }
+  :is(#composer-close, [data-role=composer-close]) .ico { width:13px; height:13px; }
   form[data-in-panel] #composer-close { display:none; }
   #send .ico { width:18px; height:18px; stroke-width:2; }
   #send:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
   #send:hover:enabled { opacity:.82; }
   #send:disabled { opacity:1; background:var(--hover); color:var(--muted); }
-  #pop { position:absolute; left:0; right:0; bottom:calc(100% + 6px); max-height:260px; overflow:auto; padding:4px; background:var(--base); border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.18); z-index:5; }
-  #pop button { display:flex; gap:10px; width:100%; text-align:left; padding:5px 10px; }
-  #pop button[aria-selected=true] { background:var(--soft); }
-  #pop .l { flex:none; font-weight:600; max-width:60%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #pop .h { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12px; align-self:center; }
+  :is(#pop, .composer-pop) { position:absolute; left:0; right:0; bottom:calc(100% + 6px); max-height:260px; overflow:auto; padding:4px; background:var(--base); border:1px solid var(--line); border-radius:12px; box-shadow:0 8px 24px rgba(0,0,0,.18); z-index:5; }
+  :is(#pop, .composer-pop) button { display:flex; gap:10px; width:100%; text-align:left; padding:5px 10px; }
+  :is(#pop, .composer-pop) button[aria-selected=true] { background:var(--soft); }
+  :is(#pop, .composer-pop) .l { flex:none; font-weight:600; max-width:60%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  :is(#pop, .composer-pop) .h { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:var(--muted); font-size:12px; align-self:center; }
 
   #info { width:min(760px,calc(100% - 24px)); height:min(640px,calc(100% - 24px)); max-width:none; max-height:none; padding:0; border:1px solid var(--line); border-radius:14px; color:var(--ink); background:var(--base); }
   #info::backdrop { background:#0006; }
@@ -466,8 +510,50 @@
   #composer-toggle:disabled { opacity:.4; background:transparent; color:var(--muted); }
   #composer-toggle[hidden] { display:none; }
   :is(#files-toggle, #terminal-toggle, #composer-toggle) .ico { width:15px; height:15px; }
-  #file-view { display:grid; grid-template-rows:auto minmax(0,1fr) auto; min-width:0; min-height:0; background:var(--base); }
+  #file-view { display:grid; grid-template-columns:minmax(0,1fr); grid-template-rows:auto auto minmax(0,1fr) auto; min-width:0; min-height:0; background:var(--base); }
+  /* Pin every child to its row: the find bar is display:none most of the
+     time, and without explicit rows the preview would collapse into the
+     auto-sized find-bar row. */
+  #file-tabs { grid-row:1; }
+  #file-findbar { grid-row:2; }
+  #file-preview { grid-row:3; }
+  #file-statusbar { grid-row:4; }
   #file-tabs { display:flex; min-height:35px; overflow-x:auto; overflow-y:hidden; background:var(--panel); border-bottom:1px solid var(--line); scrollbar-width:thin; }
+  /* Find / replace strip, directly above the file content. */
+  #file-findbar { display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding:4px 8px; background:var(--panel); border-bottom:1px solid var(--line); font-size:12px; }
+  #file-findbar[hidden] { display:none; }
+  #file-findbar input { min-width:0; height:24px; padding:2px 6px; border:1px solid var(--line); border-radius:4px; background:var(--base); color:var(--ink); font:12px ui-monospace,Consolas,monospace; }
+  #file-find-input { flex:1 1 140px; width:auto; min-width:90px; max-width:260px; }
+  #file-replace-input { flex:1 1 100px; width:auto; min-width:70px; max-width:220px; }
+  #file-replace-input { width:170px; }
+  #file-findbar input:focus-visible { outline:2px solid var(--accent); outline-offset:-1px; }
+  #file-findbar button { flex:none; height:24px; min-width:24px; padding:0 7px; border:1px solid transparent; border-radius:4px; color:var(--muted); background:transparent; font-size:12px; }
+  #file-findbar button:hover:enabled { color:var(--ink); background:var(--hover); }
+  #file-findbar button[aria-pressed=true] { color:var(--accent); border-color:var(--accent); }
+  #file-findbar button:disabled { opacity:.4; }
+  #file-findbar .ff-count { flex:none; min-width:64px; color:var(--muted); font-variant-numeric:tabular-nums; }
+  #file-findbar .ff-count[data-empty=true] { color:var(--accent); }
+  #file-findbar .ff-gap { flex:1; min-width:4px; }
+  #file-findbar .ff-replace { display:contents; }
+  .file-code mark.ff-hit { background:color-mix(in srgb, var(--accent) 26%, transparent); color:inherit; border-radius:2px; }
+  .file-code mark.ff-hit[data-active=true] { background:var(--accent); color:var(--base); }
+  .file-markdown { max-width:820px; margin:0 auto; padding:14px 22px 40px; line-height:1.68; overflow-wrap:anywhere; }
+  .file-markdown > :first-child { margin-top:0; }
+  .file-markdown h1, .file-markdown h2, .file-markdown h3, .file-markdown h4 { line-height:1.25; margin:1.2em 0 .5em; }
+  .file-markdown h1 { font-size:1.6em; padding-bottom:.25em; border-bottom:1px solid var(--line); }
+  .file-markdown h2 { font-size:1.35em; padding-bottom:.2em; border-bottom:1px solid var(--line); }
+  .file-markdown p, .file-markdown ul, .file-markdown ol, .file-markdown blockquote, .file-markdown pre, .file-markdown table { margin:.7em 0; }
+  .file-markdown ul, .file-markdown ol { padding-inline-start:24px; }
+  .file-markdown blockquote { padding:.1em 0 .1em 12px; border-inline-start:3px solid var(--line); color:var(--muted); }
+  .file-markdown code { font-family:ui-monospace,Consolas,monospace; font-size:.92em; }
+  .file-markdown :not(pre) > code { padding:1px 4px; border-radius:4px; background:var(--hover); }
+  .file-markdown pre { padding:10px 12px; overflow:auto; border:1px solid var(--line); border-radius:8px; background:var(--panel); }
+  .file-markdown table { border-collapse:collapse; }
+  .file-markdown th, .file-markdown td { padding:4px 9px; border:1px solid var(--line); }
+  .file-markdown th { background:var(--panel); }
+  .file-markdown a { color:var(--accent); }
+  .file-markdown hr { border:0; border-top:1px solid var(--line); margin:1.2em 0; }
+  .file-markdown img { max-width:100%; }
   .file-tab { position:relative; display:inline-flex; align-items:center; gap:6px; flex:none; max-width:min(260px,55vw); padding:0 4px 0 11px; height:35px; border:0; border-inline-end:1px solid var(--line); border-top:2px solid transparent; background:transparent; color:var(--muted); font-size:12.5px; }
   /* Drop marker while dragging a tab to a new position. */
   .file-tab[data-drop=before]::before, .file-tab[data-drop=after]::after { content:""; position:absolute; inset-block:0; width:2px; background:var(--accent); z-index:1; }
@@ -497,6 +583,8 @@
   .file-meta button { flex:none; display:inline-flex; align-items:center; gap:4px; padding:3px 8px; border:1px solid transparent; border-radius:5px; font-size:12px; color:var(--muted); }
   .file-meta button:hover:enabled { color:var(--ink); background:var(--hover); }
   .file-meta button[data-primary=true] { border-color:var(--accent); color:var(--accent); background:color-mix(in srgb, var(--accent) 8%, transparent); }
+  .file-meta button[aria-pressed=true] { color:var(--accent); background:color-mix(in srgb, var(--accent) 10%, transparent); }
+  .file-meta button[aria-pressed=true]:hover:enabled { color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, transparent); }
   .file-meta button:disabled { opacity:.45; }
   .file-meta .file-more { width:26px; padding:3px; justify-content:center; }
   .file-meta .file-more .ico { width:15px; height:15px; }
@@ -592,11 +680,11 @@
   #chat-panel { flex:1; min-height:0; overflow:auto; padding:7px 7px 10px; container-type:inline-size; }
   #chat-panel form { display:block; width:100%; max-width:none; margin:0; padding:0; }
   #chat-panel .composer { padding:6px; border-radius:10px; }
-  #chat-panel #prompt { min-height:72px; }
+  #chat-panel .composer-prompt { min-height:72px; }
   #chat-panel #status { margin:0 2px 4px; }
   #chat-panel .bar { flex-wrap:wrap; row-gap:2px; }
   #chat-panel .bar .spacer { display:none; }
-  #chat-panel #send { margin-inline-start:auto; }
+  #chat-panel .composer-send { margin-inline-start:auto; }
   #chat-panel #message-queue { margin:0 0 6px; }
   #chat-panel #message-selection { flex-wrap:wrap; margin-bottom:6px; }
   .ftree-group { display:flex; flex-direction:column; }
@@ -639,6 +727,16 @@
   #git-panel-sections .git-letter { flex:none; width:13px; text-align:center; font:11px/1 ui-monospace,Consolas,monospace; }
   #git-panel-sections .git-path { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; }
   #git-panel-sections .git-dir { color:var(--muted); }
+  #git-panel-head { position:sticky; top:-4px; z-index:1; display:flex; justify-content:flex-end; margin:-4px -5px 2px; padding:4px 5px 3px; background:var(--panel); }
+  #git-view-toggle { display:flex; gap:1px; padding:1px; border:1px solid var(--line); border-radius:5px; background:var(--base); }
+  #git-view-toggle button { padding:1px 7px; border-radius:3px; color:var(--muted); font-size:11px; line-height:16px; }
+  #git-view-toggle button:hover { color:var(--ink); background:var(--hover); }
+  #git-view-toggle button[aria-pressed=true] { color:var(--ink); background:var(--soft); box-shadow:inset 0 0 0 1px var(--line); }
+  #git-panel-sections button.git-folder { padding-inline-start:6px; }
+  #git-panel-sections button.git-folder .chev { flex:none; width:12px; height:12px; color:var(--muted); transition:transform .12s; }
+  #git-panel-sections button.git-folder[aria-expanded=true] .chev { transform:rotate(90deg); }
+  #git-panel-sections button.git-folder .git-path { color:var(--ink); }
+  #git-panel-sections .git-count { flex:none; color:var(--muted); font-size:10.5px; }
   /* Terminal: a VS Code-like xterm panel sharing the composer slot. */
   #terminal-panel { position:relative; display:flex; flex-direction:column; min-height:0; height:var(--terminal-height, 280px); border-top:1px solid var(--line); background:var(--base); }
   #terminal-resizer { position:absolute; inset-inline:0; top:-4px; z-index:3; height:7px; cursor:row-resize; touch-action:none; }
@@ -647,16 +745,24 @@
   body[data-terminal-resizing] { cursor:row-resize; user-select:none; }
   .terminal-bar { display:flex; align-items:stretch; gap:2px; flex:none; min-height:33px; padding:0 4px; background:var(--panel); border-bottom:1px solid var(--line); }
   .terminal-tabstrip { display:flex; align-items:stretch; gap:2px; flex:0 1 auto; min-width:0; }
-  #terminal-tabs { display:flex; flex:0 1 auto; min-width:0; align-items:stretch; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; scrollbar-color:light-dark(#a89a8e,#776a60) transparent; }
+  #terminal-tabs-wrap { position:relative; display:flex; flex:0 1 auto; min-width:0; }
+  #terminal-tabs { display:flex; flex:1 1 auto; min-width:0; align-items:stretch; overflow-x:auto; overflow-y:hidden; scrollbar-width:thin; scrollbar-color:light-dark(#a89a8e,#776a60) light-dark(#e3ddd6,#3d3731); }
   #terminal-tabs::-webkit-scrollbar { height:8px; }
+  /* Keep the 8px scroll area but inset the painted track/thumb by 2px, so the
+     bar stays as flat as before while the light track still shows the range. */
   #terminal-tabs::-webkit-scrollbar-track, #terminal-tabs::-webkit-scrollbar-thumb { border-block:2px solid transparent; border-radius:999px; background-clip:padding-box; }
-  #terminal-tabs::-webkit-scrollbar-track { background-color:transparent; }
+  #terminal-tabs::-webkit-scrollbar-track { background-color:light-dark(#e3ddd6,#3d3731); }
   #terminal-tabs::-webkit-scrollbar-thumb { background-color:light-dark(#a89a8e,#776a60); }
   #terminal-tabs::-webkit-scrollbar-thumb:hover { background-color:light-dark(#91847a,#918175); }
   #terminal-tabs::-webkit-scrollbar-button { display:none; }
   @supports selector(#terminal-tabs::-webkit-scrollbar) {
     #terminal-tabs { scrollbar-width:auto; scrollbar-color:auto; }
   }
+  /* A dot on the scrollbar's edge points to the hidden active terminal tab. */
+  #term-scroll-hint { position:absolute; bottom:1px; z-index:1; width:6px; height:6px; border-radius:50%; background:var(--accent); box-shadow:0 0 0 2px var(--panel); pointer-events:none; }
+  #term-scroll-hint[hidden] { display:none; }
+  #term-scroll-hint[data-side=left] { left:2px; }
+  #term-scroll-hint[data-side=right] { right:2px; }
   .terminal-spacer { flex:1; min-width:4px; }
   .term-tab { display:inline-flex; align-items:center; gap:4px; flex:none; max-width:210px; padding:0 1px 0 10px; border:0; border-radius:0; background:transparent; color:var(--muted); font-size:12px; }
   .term-tab:hover { color:var(--ink); background:var(--hover); }
@@ -685,8 +791,13 @@
   .term-screen[data-drop=true]::after { content:""; position:absolute; inset:2px; border:2px dashed var(--accent); border-radius:5px; pointer-events:none; }
   .term-screen[data-active=true] { display:block; }
   .term-screen .xterm { height:100%; }
-  .term-screen .xterm-viewport { scrollbar-width:thin; }
-  .term-screen .xterm-viewport::-webkit-scrollbar { width:10px; }
+  /* xterm renders its scrollbar as an overlay that fades out. Keep the track
+     visible whenever the buffer can scroll, so the scrollable range stays
+     readable like the composer's scrollbar. */
+  .term-screen[data-scrollable=true] .xterm .xterm-scrollable-element > .scrollbar.vertical { opacity:1 !important; pointer-events:auto; transition:none; }
+  .term-screen .xterm .xterm-scrollable-element > .scrollbar.vertical { width:10px !important; border-radius:999px; background-color:light-dark(#e3ddd6,#3d3731); }
+  .term-screen .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider { left:2px !important; width:6px !important; border-radius:999px; background-color:light-dark(#a89a8e,#776a60) !important; }
+  .term-screen .xterm .xterm-scrollable-element > .scrollbar.vertical > .slider:hover { background-color:light-dark(#91847a,#918175) !important; }
   .terminal-status { display:flex; align-items:center; gap:12px; flex:none; min-height:22px; padding:0 8px; border-top:1px solid var(--line); background:var(--panel); color:var(--muted); font:11px ui-monospace,Consolas,monospace; }
   .terminal-status #term-cwd { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .terminal-status .term-meta { flex:none; font-variant-numeric:tabular-nums; }
@@ -694,6 +805,7 @@
   body[data-terminal-maximized] main { grid-template-rows:auto 0 minmax(0,1fr); }
   body[data-terminal-maximized] #messages,
   body[data-terminal-maximized] #file-view,
+  body[data-terminal-maximized] #chat-overview,
   body[data-terminal-maximized] #jump-latest { display:none; }
   body[data-terminal-maximized] #terminal-panel { height:auto; }
   body[data-terminal-maximized] #terminal-resizer { display:none; }
@@ -707,6 +819,12 @@
   .remote-field { display:flex; align-items:center; gap:8px; margin:6px 0; font-size:13px; }
   .remote-field span { flex:none; width:64px; color:var(--muted); }
   .remote-field input { flex:1; min-width:0; padding:4px 7px; border:1px solid var(--line); border-radius:4px; background:var(--base); }
+  .remote-profile { display:flex; align-items:center; gap:6px; margin:6px 0; font-size:13px; }
+  .remote-profile > span { flex:none; width:64px; color:var(--muted); }
+  .remote-profile select { flex:1; min-width:0; padding:4px 6px; border:1px solid var(--line); border-radius:4px; background:var(--base); color:var(--ink); font-size:12.5px; }
+  .remote-profile input { flex:1; min-width:0; padding:4px 7px; border:1px solid var(--line); border-radius:4px; background:var(--base); color:var(--ink); font-size:12.5px; }
+  .remote-profile button { flex:none; padding:3px 8px; border:1px solid var(--line); border-radius:4px; font-size:12px; }
+  .remote-profile button:hover:enabled { border-color:var(--accent); }
   .remote-pair { display:flex; gap:10px; }
   .remote-pair .remote-field { flex:1; }
   .remote-dialog[data-kind=alias] [data-kind=manual], .remote-dialog[data-kind=manual] [data-kind=alias] { display:none; }
@@ -719,23 +837,40 @@
     #files-panel { position:fixed; inset-block:0; inset-inline-end:0; z-index:25; width:min(340px,88vw); box-shadow:-8px 0 24px #0003; }
     #files-splitter { display:none; }
   }
-  @media(max-width:600px) { body { --directory-default:140px; } #messages, form { padding-inline:10px; } article[data-role=user] { margin-left:6%; } .bar .spacer { display:none; } }
+  @media(max-width:600px) { body { --directory-default:182px; } #messages, form { padding-inline:10px; } article[data-role=user] { margin-left:6%; } .bar .spacer { display:none; } }
 </style>
 <div id="app">
-<aside id="directory" aria-label="会话目录">
-  <div class="brand">
-    <strong>codex-cc</strong>
-    <div class="brand-actions"><button id="add" type="button" title="选择本机文件夹作为项目">＋ 项目</button></div>
-    <button id="directory-menu" type="button" aria-label="更多操作" title="更多操作" aria-haspopup="menu" aria-controls="menu"></button>
-    <button id="directory-toggle" type="button" aria-controls="directory-content" aria-expanded="true" aria-label="折叠会话目录" title="折叠会话目录"></button>
-  </div>
+<aside id="directory" aria-label="侧栏">
+  <nav id="activitybar" aria-label="侧栏工具">
+    <button id="activity-sessions" class="activity" type="button" aria-label="会话目录" title="会话目录（再次点击折叠）" aria-pressed="true"></button>
+    <button id="activity-ssh" class="activity" type="button" aria-label="SSH 全局配置" title="SSH 全局配置（再次点击折叠）" aria-pressed="false"></button>
+  </nav>
   <div id="directory-content">
+    <div class="brand">
+      <strong>会话目录</strong>
+      <div class="brand-actions"><button id="add" type="button" title="选择本机文件夹作为项目">＋ 项目</button></div>
+      <button id="directory-menu" type="button" aria-label="更多操作" title="更多操作" aria-haspopup="menu" aria-controls="menu"></button>
+    </div>
     <input id="addpath" hidden aria-label="项目目录" list="known" placeholder="无法打开文件夹选择器，请粘贴项目的绝对路径后回车">
     <datalist id="known"></datalist>
     <input id="search" type="search" aria-label="搜索会话" placeholder="搜索会话">
     <div id="tree" aria-label="项目和会话"></div>
   </div>
-  <div id="directory-splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="directory-content" aria-label="会话目录宽度" title="拖动调整宽度，双击恢复默认"></div>
+  <div id="ssh-panel" aria-label="SSH 全局配置" hidden>
+    <div class="side-head">
+      <strong>SSH 配置</strong>
+      <button id="ssh-refresh" type="button" aria-label="刷新 SSH 配置" title="刷新"></button>
+    </div>
+    <p class="side-hint">粘贴一条 SSH 命令即可保存，项目绑定远程目录时可以直接选用。</p>
+    <form id="ssh-form" autocomplete="off">
+      <input id="ssh-command" type="text" placeholder="ssh root@host -p 22" aria-label="SSH 命令" spellcheck="false">
+      <input id="ssh-name" type="text" maxlength="64" placeholder="名称（留空自动生成）" aria-label="配置名称" spellcheck="false">
+      <button id="ssh-save" type="submit">保存</button>
+    </form>
+    <div id="ssh-feedback" role="status"></div>
+    <div id="ssh-list" class="ssh-list" aria-label="SSH 配置列表"></div>
+  </div>
+  <div id="directory-splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="directory-content" aria-label="侧栏宽度" title="拖动调整宽度，双击恢复默认"></div>
 </aside>
 <main>
   <div id="view-tabs" role="tablist" aria-label="主视图">
@@ -747,9 +882,23 @@
     <button id="files-toggle" type="button" aria-label="文件与 Git 面板" title="文件与 Git 面板" aria-controls="files-panel" aria-expanded="true"></button>
   </div>
   <section id="messages" role="tabpanel" aria-labelledby="chat-tab" aria-label="对话" aria-live="polite"></section>
+  <div id="chat-overview" role="navigation" aria-label="消息概览" hidden></div>
   <button id="jump-latest" type="button" hidden>↓ 最新回复</button>
   <section id="file-view" role="tabpanel" aria-labelledby="file-tab" aria-label="文件预览" hidden>
     <div id="file-tabs" role="tablist" aria-label="打开的文件"></div>
+    <div id="file-findbar" role="search" aria-label="在文件中查找" hidden>
+      <input id="file-find-input" type="search" placeholder="查找" aria-label="查找内容" autocomplete="off" spellcheck="false">
+      <span id="file-find-count" class="ff-count" aria-live="polite">0/0</span>
+      <button id="file-find-prev" type="button" title="上一个（Shift+Enter）" aria-label="上一个匹配">↑</button>
+      <button id="file-find-next" type="button" title="下一个（Enter）" aria-label="下一个匹配">↓</button>
+      <button id="file-find-case" type="button" title="区分大小写" aria-label="区分大小写" aria-pressed="false">Aa</button>
+      <button id="file-find-regex" type="button" title="正则表达式" aria-label="正则表达式" aria-pressed="false">.*</button>
+      <span class="ff-gap"></span>
+      <input id="file-replace-input" type="text" placeholder="替换为" aria-label="替换为" autocomplete="off" spellcheck="false">
+      <button id="file-replace-one" type="button">替换</button>
+      <button id="file-replace-all" type="button">全部替换</button>
+      <button id="file-find-close" type="button" title="关闭" aria-label="关闭查找">✕</button>
+    </div>
     <div id="file-preview" tabindex="0" aria-label="文件内容"></div>
     <div id="file-statusbar" aria-label="文件状态" hidden></div>
   </section>
@@ -757,7 +906,10 @@
     <div id="terminal-resizer" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="终端高度" title="拖动调整高度，双击恢复默认"></div>
     <div class="terminal-bar">
       <div class="terminal-tabstrip">
-        <div id="terminal-tabs" role="tablist" aria-label="终端标签"></div>
+        <div id="terminal-tabs-wrap">
+          <div id="terminal-tabs" role="tablist" aria-label="终端标签"></div>
+          <span id="term-scroll-hint" aria-hidden="true" hidden></span>
+        </div>
         <div class="terminal-new" role="group" aria-label="新建终端">
           <button id="term-add" type="button" aria-label="新建本地终端" title="新建本地终端"></button>
           <button id="term-add-menu" type="button" aria-label="选择终端类型" title="选择终端类型（本地 / 远程）" aria-haspopup="menu" aria-expanded="false"></button>
@@ -787,19 +939,19 @@
       <ol id="queue-list"></ol>
     </section>
     <div class="composer">
-      <div id="pop" hidden role="listbox"></div>
+      <div id="pop" class="composer-pop" hidden role="listbox"></div>
       <div class="thumbs" id="thumbs" hidden></div>
-      <textarea id="prompt" rows="2" aria-label="消息" placeholder="给 Claude Code 发消息：/ 调出命令，@ 引用文件，可粘贴或拖入文件"></textarea>
+      <textarea id="prompt" class="composer-prompt" rows="2" aria-label="消息" placeholder="给 Claude Code 发消息：/ 调出命令，@ 引用文件，可粘贴或拖入文件"></textarea>
       <input id="files" type="file" multiple hidden>
       <div class="bar">
         <button id="attach" type="button" title="添加文件" aria-label="添加文件"></button>
-        <button id="clipboard-open" type="button" title="剪贴板历史" aria-label="剪贴板历史" aria-haspopup="dialog" aria-controls="clipboard-dialog" disabled></button>
+        <button id="clipboard-open" type="button" title="剪贴板" aria-label="剪贴板" aria-haspopup="dialog" aria-controls="clipboard-dialog" disabled></button>
         <button id="agent" class="pick" type="button" aria-label="Agent" title="回复这条消息的 agent，可随时切换" aria-haspopup="menu"></button>
         <button id="mode" class="pick" type="button" aria-label="权限模式" title="权限模式" aria-haspopup="menu"></button>
         <button id="model" class="pick" type="button" aria-label="模型" title="模型" aria-haspopup="menu"></button>
         <button id="effort" class="pick" type="button" aria-label="思考强度" title="思考强度" aria-haspopup="menu"></button>
         <small class="spacer" id="where"></small>
-        <button id="send" type="submit" disabled title="发送消息" aria-label="发送消息"></button>
+        <button id="send" class="composer-send" type="submit" disabled title="发送消息" aria-label="发送消息"></button>
         <button id="composer-close" type="button" title="隐藏输入框" aria-label="隐藏输入框"></button>
       </div>
     </div>
@@ -820,6 +972,12 @@
   </div>
   <div id="files-tree" role="tree" aria-label="项目文件"></div>
   <div id="git-panel" hidden>
+    <div id="git-panel-head">
+      <div id="git-view-toggle" role="group" aria-label="Git 视图">
+        <button id="git-view-list" type="button" aria-pressed="true" title="列表视图">列表</button>
+        <button id="git-view-tree" type="button" aria-pressed="false" title="树状视图">树状</button>
+      </div>
+    </div>
     <div id="git-panel-sections" aria-label="Git 状态"></div>
   </div>
   <div id="chat-panel" role="tabpanel" aria-labelledby="files-tab-chat" hidden>
@@ -832,6 +990,16 @@
 <dialog id="remote-dialog" class="rewind-review remote-dialog" aria-labelledby="remote-title">
   <header><strong id="remote-title">项目远程目录</strong><button id="remote-close" type="button" aria-label="关闭">✕</button></header>
   <p class="muted" id="remote-intro">给这个项目绑定一个 SSH 远程目录。绑定后可以在右侧切到「远程」查看文件、Git，也可以在终端里选择远程执行命令。agent 仍在本机运行，通过 ssh 操作远程目录。</p>
+  <div class="remote-profile">
+    <span>全局配置</span>
+    <select id="remote-profile" aria-label="已保存的 SSH 配置"></select>
+    <button id="remote-profile-delete" type="button" title="删除选中的全局配置">删除</button>
+  </div>
+  <div class="remote-profile">
+    <span>保存为</span>
+    <input id="remote-profile-name" placeholder="配置名称，留空自动命名" aria-label="全局配置名称" autocomplete="off" spellcheck="false">
+    <button id="remote-profile-save" type="button" title="把当前连接保存为全局配置，下次可直接选择">保存当前</button>
+  </div>
   <div class="remote-row">
     <span>连接方式</span>
     <label><input type="radio" name="remote-kind" value="alias" checked> SSH 别名</label>
@@ -906,8 +1074,8 @@
   </div>
 </dialog>
 <dialog id="clipboard-dialog" class="rewind-review" aria-labelledby="clipboardTitle">
-  <header><strong id="clipboardTitle">剪贴板历史</strong><button id="clipboardClose" type="button" aria-label="关闭剪贴板历史">✕</button></header>
-  <input id="clipboard-query" type="search" aria-label="搜索剪贴板历史" placeholder="搜索剪贴板历史" autofocus>
+  <header><strong id="clipboardTitle">剪贴板</strong><button id="clipboardClose" type="button" aria-label="关闭剪贴板">✕</button></header>
+  <input id="clipboard-query" type="search" aria-label="搜索剪贴板" placeholder="搜索剪贴板" autofocus>
   <div class="clipboard-toolbar">
     <button id="clipboard-select" type="button" aria-pressed="false">多选</button>
     <div class="clipboard-selection" id="clipboard-selection" hidden>
@@ -989,6 +1157,9 @@
   let collapsedProjects;
   let directoryCollapsed = Boolean(reloaded?.directoryCollapsed);
   let directoryWidth = reloaded?.directoryWidth ?? null;
+  // The left rail keeps two panels: sessions and the global SSH cache. Only one
+  // is visible while the side area is expanded.
+  let leftPanel = reloaded?.leftPanel === 'ssh' ? 'ssh' : 'sessions';
   // Chat shows the current conversation; File shows files opened from the right panel.
   // Both views sit above the same composer so files and selections can be dragged into it.
   let view = reloaded?.view === 'file' ? 'file' : 'chat';
@@ -1018,7 +1189,7 @@
   }) : [];
   let activeTerminalId = typeof reloaded?.activeTerminalId === 'string' ? reloaded.activeTerminalId : '';
   let openFiles = Array.isArray(reloaded?.openFiles) ? reloaded.openFiles.flatMap(file => {
-    if (!file || typeof file.project !== 'string' || typeof file.path !== 'string' || (file.kind !== 'file' && file.kind !== 'diff')) return [];
+    if (!file || typeof file.project !== 'string' || typeof file.path !== 'string' || (file.kind !== 'file' && file.kind !== 'diff' && file.kind !== 'path')) return [];
     const root = file.root === 'remote' ? 'remote' : 'local';
     return [{ ...file, root, key: file.kind + ':' + file.project + ':' + root + ':' + file.path }];
   }) : [];
@@ -1140,7 +1311,7 @@
     return result.structuredContent;
   }
 
-  // The Codex page and the browser page both talk to the local codex-cc service over HTTP.
+  // The Codex page and the browser page both talk to the local uni-agent service over HTTP.
   // Inside Codex, tools/call through the host is the fallback when the page cannot reach it.
   const standalone = window.parent === window;
   const localApi = (() => {
@@ -1182,7 +1353,7 @@
       const response = await fetch(localApi.base + '/api/health', {
         headers: { authorization: 'Bearer ' + localApi.token }, signal: controller.signal, cache: 'no-store',
       }).finally(() => clearTimeout(timer));
-      directApi = response.ok && (await response.json())?.app === 'codex-cc' ? localApi : null;
+      directApi = response.ok && (await response.json())?.app === 'uni-agent' ? localApi : null;
     } catch {
       directApi = null;
     }
@@ -1233,9 +1404,10 @@
     toast(error?.message || String(error || '操作失败'), true);
   }
 
-  function tell(text) {
-    toast(text);
-  }
+  // Routine actions should not narrate themselves; errors and connection state
+// still use toast()/fail(). Keeping tell() as the silent path means existing
+// success call sites stay harmless.
+  function tell() {}
 
   function turnSpinner() {
     const spinner = document.createElement('span');
@@ -1273,6 +1445,7 @@
         draftOptions: [...draftOptions],
         directoryCollapsed,
         directoryWidth,
+        leftPanel,
         view,
         filesTab,
         filesWidth,
@@ -1344,7 +1517,7 @@
     copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
     clipboard: '<path d="M8 5H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M8 12h8m-8 4h6"/>',
     select: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8 12 3 3 5-6"/>',
-    directory: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/><path class="directory-chevron" d="m16.5 9-3 3 3 3"/>',
+    directory: '<path d="M21 11.5a8 8 0 0 1-8 8H8l-5 3v-5.4A8 8 0 1 1 21 11.5z"/><path d="M8 9h7M8 12h4.5"/>',
     right: '<path d="M9 6l6 6-6 6"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-.6 3.6"/><path d="M20 5v6h-6"/>',
@@ -1352,6 +1525,7 @@
     panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
     git: '<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="7.5" r="2.2"/><path d="M6 8.2v7.6M18 9.7c0 3.2-2.6 3.6-5.6 4"/>',
     terminal: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/>',
+    ssh: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
     keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.4"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14.5h8"/>',
     clear: '<path d="M4 7h16M9 7V5h6v2M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M10 11v6M14 11v6"/>',
     filePlus: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/>',
@@ -1367,12 +1541,13 @@
   }
 
   const directory = $('directory');
-  const directoryToggle = $('directory-toggle');
   const splitter = $('directory-splitter');
   let directoryDrag = null;
 
   function directoryWidthLimits() {
-    const min = 140;
+    // The activity rail is part of the same column. Keep 140px for the side
+    // panel content, as before the rail existed, so narrow screens stay usable.
+    const min = 182;
     const max = Math.max(min, Math.min(440, document.documentElement.clientWidth - 300));
     return { min, max };
   }
@@ -1382,25 +1557,40 @@
     const width = directoryWidth === null ? null : Math.max(min, Math.min(max, directoryWidth));
     if (width === null) document.body.style.removeProperty('--directory-width');
     else document.body.style.setProperty('--directory-width', width + 'px');
-    document.body.toggleAttribute('data-directory-collapsed', directoryCollapsed);
-    $('directory-content').hidden = splitter.hidden = directoryCollapsed;
-    const label = directoryCollapsed ? '展开会话目录' : '折叠会话目录';
-    directoryToggle.title = label;
-    directoryToggle.setAttribute('aria-label', label);
-    directoryToggle.setAttribute('aria-expanded', String(!directoryCollapsed));
-    if (!directoryCollapsed) {
+    const expanded = !directoryCollapsed;
+    const sessionsOpen = expanded && leftPanel === 'sessions';
+    const sshOpen = expanded && leftPanel === 'ssh';
+    document.body.toggleAttribute('data-directory-collapsed', !expanded);
+    $('directory-content').hidden = !sessionsOpen;
+    $('ssh-panel').hidden = !sshOpen;
+    splitter.hidden = !expanded;
+    splitter.setAttribute('aria-controls', sshOpen ? 'ssh-panel' : 'directory-content');
+    const sessions = $('activity-sessions');
+    const ssh = $('activity-ssh');
+    sessions.setAttribute('aria-pressed', String(sessionsOpen));
+    ssh.setAttribute('aria-pressed', String(sshOpen));
+    if (expanded) {
       splitter.setAttribute('aria-valuemin', min);
       splitter.setAttribute('aria-valuemax', max);
       splitter.setAttribute('aria-valuenow', width ?? Math.round(directory.getBoundingClientRect().width));
     }
   }
 
-  directoryToggle.append(icon('directory'));
-  directoryToggle.onclick = () => {
+  function selectLeftPanel(panel) {
     finishDirectoryDrag();
-    directoryCollapsed = !directoryCollapsed;
+    if (leftPanel === panel) directoryCollapsed = !directoryCollapsed;
+    else {
+      leftPanel = panel;
+      directoryCollapsed = false;
+    }
     renderDirectory();
-  };
+    if (panel === 'ssh' && !directoryCollapsed) void loadSshProfiles();
+  }
+
+  $('activity-sessions').append(icon('directory'));
+  $('activity-sessions').onclick = () => selectLeftPanel('sessions');
+  $('activity-ssh').append(icon('ssh'));
+  $('activity-ssh').onclick = () => selectLeftPanel('ssh');
   splitter.onpointerdown = event => {
     if (event.button !== 0 || directoryDrag) return;
     event.preventDefault();
@@ -1528,36 +1718,49 @@
   });
 
   // 与对话框同风格的下拉选择：保留 value / disabled / onchange，原来依赖 <select> 的代码不用改。
-  function picker(id, options, labelOf) {
-    const button = $(id);
-    const text = document.createElement('span');
-    button.append(text, icon('chevron'));
+  // A picker can paint more than one button so the bottom and sidebar composers
+  // stay in sync; the menu always opens from the button that was clicked.
+  const pickers = new Map();
+  function picker(id, initialOptions, labelOf) {
+    let options = initialOptions;
     let value = options[0].value;
+    const views = [];
     const paint = () => {
       const option = options.find(item => item.value === value);
-      text.textContent = labelOf ? labelOf(value, option) : option.short || option.label;
+      for (const view of views) view.text.textContent = labelOf ? labelOf(value, option) : option.short || option.label;
     };
-    Object.defineProperty(button, 'value', {
-      get: () => value,
-      set: next => { value = options.some(option => option.value === next) ? next : options[0].value; paint(); },
-    });
-    Object.defineProperty(button, 'options', { get: () => options });
-    // Each agent offers its own choices; the current value is kept when the new list has it.
-    button.setOptions = next => {
-      options = next;
-      button.value = value;
+    const addButton = button => {
+      if (views.some(view => view.button === button)) return;
+      button.replaceChildren();
+      const text = document.createElement('span');
+      button.append(text, icon('chevron'));
+      views.push({ button, text });
+      Object.defineProperty(button, 'value', {
+        get: () => value,
+        set: next => { value = options.some(option => option.value === next) ? next : options[0].value; paint(); },
+      });
+      Object.defineProperty(button, 'options', { get: () => options });
+      // Each agent offers its own choices; the current value is kept when the new list has it.
+      button.setOptions = next => {
+        options = next;
+        button.value = value;
+      };
+      button.repaint = paint;
+      button.onclick = () => {
+        if (menuAnchor === button) return closeMenu();
+        openMenu(button, options.map(option => ({
+          ...option,
+          label: option.label,
+          run: () => { value = option.value; paint(); views[0].button.onchange?.(); },
+          checked: option.value === value,
+        })));
+      };
+      paint();
     };
-    button.repaint = paint;
-    button.onclick = () => {
-      if (menuAnchor === button) return closeMenu();
-      openMenu(button, options.map(option => ({
-        ...option,
-        label: option.label,
-        run: () => { value = option.value; paint(); button.onchange?.(); },
-        checked: option.value === value,
-      })));
-    };
-    paint();
+    addButton($(id));
+    const controller = { addButton, get buttons() { return views.map(view => view.button); } };
+    pickers.set(id, controller);
+    return controller;
   }
 
   const prettyModel = id => {
@@ -1609,6 +1812,7 @@
       : { value: '', label: '默认模型', hint: '使用 ' + info.label + ' 的当前设置' }));
     $('effort').setOptions(info.efforts.map(value => ({ value, label: effortLabels[value] || '思考：' + value })));
     prompt.placeholder = promptPlaceholder(info.id);
+    sideView.prompt.placeholder = prompt.placeholder;
   }
 
   async function loadAgents() {
@@ -1944,7 +2148,7 @@
     $('clipboard-limit-toggle').setAttribute('aria-expanded', 'false');
     $('clipboardList').replaceChildren();
     updateClipboardToolbar();
-    $('clipboardStatus').textContent = '正在读取剪贴板历史…';
+    $('clipboardStatus').textContent = '正在读取剪贴板…';
     clipboardDialog.showModal();
     void renderClipboardHistory(view);
   }
@@ -2608,13 +2812,14 @@
   function editUserMessage(message) {
     if (message.role !== 'user') return;
     savePromptDraft();
-    prompt.value = message.text || '';
-    prompt.setSelectionRange(prompt.value.length, prompt.value.length);
+    setPromptValue(message.text || '');
+    const target = activePrompt();
+    target.setSelectionRange(target.value.length, target.value.length);
     images = message.images ? [...message.images] : [];
     attachments = message.files ? [...message.files] : [];
     renderThumbs();
     updateControls();
-    prompt.focus({ preventScroll: true });
+    focusComposer({ preventScroll: true });
     tell('已载入消息，可编辑后重新发送');
   }
 
@@ -2886,6 +3091,91 @@
   }
   messageList.addEventListener('scroll', updateJumpLatest, { passive: true });
   jumpLatest.onclick = () => { messageList.scrollTop = messageList.scrollHeight; };
+
+  // ---------- 对话概览：左侧一列刻度，点一下跳到对应的用户消息 ----------
+  const chatOverview = $('chat-overview');
+  let overviewData = [];
+  let overviewTip = null;
+
+  function overviewEntries() {
+    const listRect = messageList.getBoundingClientRect();
+    return [...messageList.querySelectorAll('article[data-role=user][data-message-index]')].flatMap(article => {
+      const index = Number(article.dataset.messageIndex);
+      const text = typeof session?.messages?.[index]?.text === 'string' ? session.messages[index].text.trim() : '';
+      if (!text) return [];
+      const rect = article.getBoundingClientRect();
+      return [{
+        index,
+        text,
+        top: Math.max(0, rect.top - listRect.top + messageList.scrollTop),
+        height: rect.height,
+      }];
+    });
+  }
+
+  function renderOverview() {
+    chatOverview.replaceChildren();
+    overviewData = [];
+    hideOverviewTip();
+    if (view !== 'chat' || messageList.hidden || !session) { chatOverview.hidden = true; return; }
+    const entries = overviewEntries();
+    if (entries.length < 2) { chatOverview.hidden = true; return; }
+    const fragment = document.createDocumentFragment();
+    fragment.append(Object.assign(document.createElement('div'), { className: 'co-window' }));
+    entries.forEach((entry, position) => {
+      const preview = entry.text.replace(/\s+/g, ' ').slice(0, 200);
+      const ordinal = position + 1;
+      const tick = document.createElement('button');
+      tick.type = 'button';
+      tick.className = 'co-tick';
+      // Equal spacing keeps the rail readable as an index, like CC GUI; the
+      // actual message offsets still drive scrolling and the viewport window.
+      tick.style.top = (ordinal - 0.5) / entries.length * 100 + '%';
+      tick.setAttribute('aria-label', '第 ' + ordinal + ' 条消息：' + preview.slice(0, 60));
+      tick.onclick = () => messageList.scrollTo({ top: Math.max(0, entry.top - 12), behavior: 'smooth' });
+      const showTip = () => showOverviewTip(tick, ordinal, preview);
+      tick.onmouseenter = showTip;
+      tick.onfocus = showTip;
+      tick.onmouseleave = hideOverviewTip;
+      tick.onblur = hideOverviewTip;
+      fragment.append(tick);
+      overviewData.push({ ...entry, ordinal, tick });
+    });
+    chatOverview.append(fragment);
+    chatOverview.hidden = false;
+    updateOverviewWindow();
+  }
+
+  function showOverviewTip(tick, ordinal, text) {
+    hideOverviewTip();
+    overviewTip = Object.assign(document.createElement('div'), {
+      className: 'co-tip',
+      textContent: '第 ' + ordinal + ' 条消息\n' + text,
+    });
+    overviewTip.style.top = tick.style.top;
+    chatOverview.append(overviewTip);
+  }
+
+  function hideOverviewTip() {
+    overviewTip?.remove();
+    overviewTip = null;
+  }
+
+  function updateOverviewWindow() {
+    if (chatOverview.hidden) return;
+    const win = chatOverview.querySelector('.co-window');
+    const total = Math.max(1, messageList.scrollHeight);
+    const top = Math.min(messageList.scrollTop, total) / total * 100;
+    if (win) {
+      win.style.top = top + '%';
+      win.style.height = Math.max(1.5, Math.min(100 - top, messageList.clientHeight / total * 100)) + '%';
+    }
+    const probe = messageList.scrollTop + messageList.clientHeight * 0.35;
+    let current = overviewData[0];
+    for (const item of overviewData) if (item.top <= probe) current = item;
+    for (const item of overviewData) item.tick.setAttribute('aria-current', String(item === current));
+  }
+  messageList.addEventListener('scroll', updateOverviewWindow, { passive: true });
   new ResizeObserver(([entry]) => {
     // When the composer is docked in the sidebar it no longer covers the
     // message area's bottom edge, so the jump button needs no extra offset.
@@ -3061,9 +3351,9 @@
       button.textContent = label;
       button.onclick = () => {
         promptHistory = null;
-        $('prompt').value = text;
+        setPromptValue(text);
         updateControls();
-        $('prompt').focus();
+        focusComposer();
       };
       empty.append(button);
     }
@@ -3095,6 +3385,7 @@
     renderTree();
     updateControls();
     syncFilesProject();
+    renderOverview();
   }
 
   function usageText() {
@@ -3107,17 +3398,28 @@
   }
 
   function updateControls() {
-    $('clipboard-open').disabled = !connected;
-    $('send').disabled = busy || !connected || promptComposing || promptEndingComposition ||
+    const sendDisabled = busy || !connected || promptComposing || promptEndingComposition ||
       (!session && !current) || (!prompt.value.trim() && !images.length && !attachments.length);
-    $('send').title = running ? '发送消息并排队' : '发送消息';
-    $('send').setAttribute('aria-label', $('send').title);
+    const sendTitle = running ? '发送消息并排队' : '发送消息';
+    $('clipboard-open').disabled = !connected;
+    sideView.clipboard.disabled = !connected;
+    for (const send of [$('send'), sideView.send]) {
+      send.disabled = sendDisabled;
+      send.title = sendTitle;
+      send.setAttribute('aria-label', sendTitle);
+    }
     const stop = $('stop-live');
     if (stop) stop.disabled = liveTurn === null || liveIsStopping ||
       (stopRequest?.id === session?.id && stopRequest?.turn === liveTurn);
-    $('mode').disabled = $('model').disabled = $('effort').disabled = busy || !connected;
-    $('agent').disabled = busy || !connected || running;
-    $('agent').title = running ? '回复结束后才能切换 agent' : '回复这条消息的 agent，可随时切换';
+    const optionDisabled = busy || !connected;
+    for (const id of ['mode', 'model', 'effort']) {
+      $(id).disabled = optionDisabled;
+      sideView[id].disabled = optionDisabled;
+    }
+    const agentDisabled = busy || !connected || running;
+    const agentTitle = running ? '回复结束后才能切换 agent' : '回复这条消息的 agent，可随时切换';
+    $('agent').disabled = sideView.agent.disabled = agentDisabled;
+    $('agent').title = sideView.agent.title = agentTitle;
     $('model').repaint();
     const where = [label(session?.project || current || ''), usageText()].filter(Boolean).join(' · ');
     $('where').textContent = where;
@@ -3157,7 +3459,7 @@
   // A fork is an independent copy of the history; the two sessions then continue separately.
   async function forkSession(item, turn) {
     const live = item.running || (item.id === session?.id && running);
-    if (live) return tell('请先停止回复再分叉。');
+    if (live) return fail(new Error('请先停止回复再分叉。'));
     let id;
     await perform(async () => {
       const result = await call('fork_session', { id: item.id, ...(turn === undefined ? {} : { turn }) });
@@ -3697,7 +3999,7 @@
       } catch (error) {
         // The reply keeps running in the service, so keep reconnecting instead of giving up.
         retries++;
-        tell((directApi ? '本机 CC 服务连接中断' : '连接 Codex 较慢') + '，重试中…（第 ' + retries + ' 次）');
+        toast((directApi ? '本机 CC 服务连接中断' : '连接 Codex 较慢') + '，重试中…（第 ' + retries + ' 次）', true);
         await new Promise(resolve => setTimeout(resolve, Math.min(500 * 2 ** retries, 10000)));
         continue;
       }
@@ -3875,8 +4177,7 @@
 
   // ---------- 图片与文件：粘贴、拖入、选择 ----------
   function renderThumbs() {
-    $('thumbs').hidden = !images.length && !attachments.length;
-    $('thumbs').replaceChildren(
+    const build = () => [
       ...images.map((image, index) => {
         const box = document.createElement('div');
         box.className = 'thumb';
@@ -3886,7 +4187,12 @@
         return box;
       }),
       ...attachments.map((file, index) => chip(file.name, () => { attachments.splice(index, 1); renderThumbs(); })),
-    );
+    ];
+    const present = Boolean(images.length || attachments.length);
+    for (const target of [$('thumbs'), sideView.thumbs]) {
+      target.hidden = !present;
+      target.replaceChildren(...build());
+    }
     updateControls();
   }
 
@@ -3955,50 +4261,56 @@
   const isInternalFileDrag = event => dragTypes(event).includes('application/x-cc-file');
   const isInternalSelectionDrag = event => dragTypes(event).includes('application/x-cc-selection');
   const acceptsComposerDrag = event => isInternalFileDrag(event) || isInternalSelectionDrag(event) || dragTypes(event).includes('Files');
-  composer.ondragover = event => {
-    if (acceptsComposerDrag(event)) {
+  function bindComposerDrop(element) {
+    element.ondragover = event => {
+      if (acceptsComposerDrag(event)) {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'copy';
+        element.dataset.drop = 'true';
+      }
+    };
+    element.ondragleave = () => { element.dataset.drop = 'false'; };
+    element.ondrop = event => {
+      element.dataset.drop = 'false';
+      const internal = isInternalFileDrag(event);
+      const selection = isInternalSelectionDrag(event);
+      // Plain text from elsewhere keeps the textarea's native drop.
+      if (!internal && !selection && !dragTypes(event).includes('Files')) return;
       event.preventDefault();
-      event.dataTransfer.dropEffect = 'copy';
-      composer.dataset.drop = 'true';
-    }
-  };
-  composer.ondragleave = () => { composer.dataset.drop = 'false'; };
-  composer.ondrop = event => {
-    composer.dataset.drop = 'false';
-    const internal = isInternalFileDrag(event);
-    const selection = isInternalSelectionDrag(event);
-    // Plain text from elsewhere keeps the textarea's native drop.
-    if (!internal && !selection && !dragTypes(event).includes('Files')) return;
-    event.preventDefault();
-    if (selection) {
-      try {
-        const payload = JSON.parse(event.dataTransfer.getData('application/x-cc-selection'));
-        addSelectionContext(payload, payload?.text, payload?.start, payload?.end);
-      } catch {}
-      return;
-    }
-    if (internal) {
-      try {
-        const payload = JSON.parse(event.dataTransfer.getData('application/x-cc-file'));
-        if (typeof payload?.project === 'string' && typeof payload?.path === 'string') {
-          const root = payload.root === 'remote' ? 'remote' : 'local';
-          // Folders become an @ reference; agents read the directory themselves.
-          if (payload.dir) insertFileReference(payload.project, root, payload.path);
-          else void addProjectAttachment(payload.project, payload.path, root);
-        }
-      } catch {}
-      return;
-    }
-    const files = [];
-    let folder = false;
-    for (const item of event.dataTransfer.items) {
-      if (item.kind !== 'file') continue;
-      if (item.webkitGetAsEntry?.()?.isDirectory) folder = true;
-      else if (item.getAsFile()) files.push(item.getAsFile());
-    }
-    if (folder) fail(new Error('不支持拖入文件夹：请在输入框里用 @文件夹名 引用项目里的目录。'));
-    if (files.length) void addFiles(files);
-  };
+      if (selection) {
+        try {
+          const payload = JSON.parse(event.dataTransfer.getData('application/x-cc-selection'));
+          addSelectionContext(payload, payload?.text, payload?.start, payload?.end);
+        } catch {}
+        return;
+      }
+      if (internal) {
+        try {
+          const payload = JSON.parse(event.dataTransfer.getData('application/x-cc-file'));
+          if (typeof payload?.project === 'string' && typeof payload?.path === 'string') {
+            const root = payload.root === 'remote' ? 'remote' : 'local';
+            // Folders become an @ reference; agents read the directory themselves.
+            if (payload.external) {
+              const absolute = String(payload.absolute || payload.path);
+              void addPathAttachment({ project: payload.project, root, kind: 'path', path: absolute, absolute });
+            } else if (payload.dir) insertFileReference(payload.project, root, payload.path);
+            else void addProjectAttachment(payload.project, payload.path, root);
+          }
+        } catch {}
+        return;
+      }
+      const files = [];
+      let folder = false;
+      for (const item of event.dataTransfer.items) {
+        if (item.kind !== 'file') continue;
+        if (item.webkitGetAsEntry?.()?.isDirectory) folder = true;
+        else if (item.getAsFile()) files.push(item.getAsFile());
+      }
+      if (folder) fail(new Error('不支持拖入文件夹：请在输入框里用 @文件夹名 引用项目里的目录。'));
+      if (files.length) void addFiles(files);
+    };
+  }
+  bindComposerDrop(composer);
 
 // ---------- Chat / File 视图、右侧文件与 Git 面板 ----------
   const filesPanel = $('files-panel');
@@ -4008,9 +4320,45 @@
   const composerForm = document.querySelector('main > form');
   const composerToggle = $('composer-toggle');
   const chatPanelSlot = $('chat-panel-slot');
-  // Remembers the tab that was active before the terminal forced the Chat tab,
-  // so hiding the terminal can restore it.
-  let chatAutoTab = '';
+  // The sidebar Chat tab gets its own composer. It shares the draft, attachments,
+  // agent options and send state with the bottom composer, and either copy can
+  // send. The bottom form never moves away, so hiding it cannot switch tabs.
+  const sideForm = document.createElement('form');
+  sideForm.className = 'composer-side-form';
+  const sideComposer = composerForm.querySelector('.composer').cloneNode(true);
+  for (const node of [...sideComposer.querySelectorAll('[id]')]) {
+    const role = node.id;
+    node.removeAttribute('id');
+    node.dataset.role = role;
+  }
+  sideComposer.querySelector('[data-role=files]')?.remove();
+  sideComposer.classList.add('composer-side');
+  sideForm.append(sideComposer);
+  chatPanelSlot.append(sideForm);
+  const sideView = {
+    form: sideForm,
+    composer: sideComposer,
+    prompt: sideComposer.querySelector('[data-role=prompt]'),
+    thumbs: sideComposer.querySelector('[data-role=thumbs]'),
+    pop: sideComposer.querySelector('[data-role=pop]'),
+    send: sideComposer.querySelector('[data-role=send]'),
+    attach: sideComposer.querySelector('[data-role=attach]'),
+    clipboard: sideComposer.querySelector('[data-role=clipboard-open]'),
+    close: sideComposer.querySelector('[data-role=composer-close]'),
+    agent: sideComposer.querySelector('[data-role=agent]'),
+    mode: sideComposer.querySelector('[data-role=mode]'),
+    model: sideComposer.querySelector('[data-role=model]'),
+    effort: sideComposer.querySelector('[data-role=effort]'),
+  };
+  let composerSideHidden = false;
+  sideForm.hidden = true;
+  sideView.close.append(icon('close'));
+  sideView.attach.onclick = () => $('files').click();
+  sideView.clipboard.onclick = openClipboardHistory;
+  bindComposerDrop(sideView.composer);
+  for (const [id, button] of [['agent', sideView.agent], ['mode', sideView.mode], ['model', sideView.model], ['effort', sideView.effort]]) {
+    if (button) pickers.get(id)?.addButton(button);
+  }
   const filePreview = $('file-preview');
   const fileTabs = $('file-tabs');
   const fileProject = () => session?.project || current || '';
@@ -4149,9 +4497,9 @@
     const kind = target.kind === 'diff' ? 'diff' : 'file';
     const range = last ? (last !== first ? first + '-' + last : String(first)) : '';
     const source = 'selection:' + target.project + ':' + root + ':' + kind + ':' + target.path + ':' + range;
-    if (attachments.some(file => file.source === source)) { tell('这段内容已经在上下文里。'); return; }
-    if (images.length + attachments.length >= 5) { tell('一次最多添加 5 个文件。'); return; }
-    if (text.length > 4_500_000) { tell('选中的内容太大，请直接拖文件。'); return; }
+    if (attachments.some(file => file.source === source)) { fail(new Error('这段内容已经在上下文里。')); return; }
+    if (images.length + attachments.length >= 5) { fail(new Error('一次最多添加 5 个文件。')); return; }
+    if (text.length > 4_500_000) { fail(new Error('选中的内容太大，请直接拖文件。')); return; }
     const base = target.path.split('/').at(-1);
     const name = base + (range ? ':' + range : '') + (kind === 'diff' ? ' 差异' : '');
     const where = absolutePath(target.project, root, target.path);
@@ -4164,12 +4512,13 @@
 
   function insertAtCursor(text) {
     revealComposer();
-    const start = prompt.selectionStart ?? prompt.value.length;
-    const end = prompt.selectionEnd ?? start;
-    prompt.value = prompt.value.slice(0, start) + text + prompt.value.slice(end);
+    const target = activePrompt();
+    const start = target.selectionStart ?? target.value.length;
+    const end = target.selectionEnd ?? start;
+    setPromptValue(target.value.slice(0, start) + text + target.value.slice(end));
     const caret = start + text.length;
-    prompt.setSelectionRange(caret, caret);
-    prompt.focus();
+    target.setSelectionRange(caret, caret);
+    target.focus();
     promptHistory = null;
     updateControls();
   }
@@ -4188,9 +4537,9 @@
   }
 
   async function addProjectAttachment(project, path, root = 'local') {
-    if (images.length + attachments.length >= 5) { tell('一次最多添加 5 个文件。'); return; }
+    if (images.length + attachments.length >= 5) { fail(new Error('一次最多添加 5 个文件。')); return; }
     const source = (root === 'remote' ? '远程:' : '') + path;
-    if (attachments.some(file => file.source === source)) { tell('已在附件里：' + source); return; }
+    if (attachments.some(file => file.source === source)) { fail(new Error('已在附件里：' + source)); return; }
     try {
       const { data } = await call('read_project_file', { project, path, base64: true, root });
       attachments.push({ name: path.split('/').at(-1), data, source });
@@ -4200,6 +4549,43 @@
       insertFileReference(project, root, path);
       tell(error.message + ' 已在输入框插入文件路径。');
     }
+  }
+
+  async function addPathAttachment(file) {
+    if (images.length + attachments.length >= 5) { fail(new Error('一次最多添加 5 个文件。')); return; }
+    const absolute = file.absolute || file.path;
+    const source = (file.root === 'remote' ? '远程:' : '') + absolute;
+    if (attachments.some(item => item.source === source)) { fail(new Error('已在附件里：' + source)); return; }
+    try {
+      const { data } = await call('read_path_file', { project: file.project, path: absolute, root: file.root, base64: true });
+      attachments.push({ name: fileBaseName(absolute), data, source });
+      renderThumbs();
+      tell('已添加附件：' + source);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  // Shared menu entries so project files and terminal-opened files behave the
+  // same where possible and fall back to absolute paths where they cannot.
+  function fileAttachAction(file) {
+    return file.kind === 'path'
+      ? { label: '添加为附件', run: () => void addPathAttachment(file) }
+      : { label: '添加为附件', run: () => void addProjectAttachment(file.project, file.path, file.root) };
+  }
+
+  function fileInsertAction(file) {
+    return file.kind === 'path'
+      ? { label: '插入路径', run: () => insertAtCursor((file.absolute || file.path) + ' ') }
+      : { label: '插入路径', run: () => insertFileReference(file.project, file.root, file.path) };
+  }
+
+  function filePathMenuItems(file) {
+    if (file.kind !== 'path') {
+      return [copyPathItem(file.project, file.root, file.path, false), copyPathItem(file.project, file.root, file.path, true)];
+    }
+    const value = file.absolute || file.path;
+    return [{ label: '复制绝对路径', run: () => copyText(value).then(() => tell('已复制：' + value), fail) }];
   }
 
   function setFileDrag(event, project, path, root, dir = false) {
@@ -4216,6 +4602,12 @@
     $('messages').hidden = view !== 'chat';
     $('file-view').hidden = view !== 'file';
     $('jump-latest').hidden = view !== 'chat';
+    // The message-history rail belongs to the conversation, so it disappears
+    // with it instead of floating over the file view.
+    if (view !== 'chat') {
+      chatOverview.hidden = true;
+      hideOverviewTip();
+    }
   }
 
   function showView(next) {
@@ -4232,6 +4624,7 @@
       const list = $('messages');
       list.scrollTop = chatAtBottom ? list.scrollHeight : chatScroll;
       updateJumpLatest();
+      renderOverview();
     } else {
       renderFileView();
       filePreview.focus({ preventScroll: true });
@@ -4241,24 +4634,61 @@
   // ---- 已打开的文件标签 ----
   function openFileTab(path, root = fileRoot) {
     const project = fileProject();
-    if (!project) { tell('请先选择一个项目。'); return; }
+    if (!project) { fail(new Error('请先选择一个项目。')); return; }
     fileRoot = root;
     const key = 'file:' + project + ':' + root + ':' + path;
     if (!openFiles.some(file => file.key === key)) openFiles.push({ key, project, path, kind: 'file', root });
     activeByProject.set(project, key);
     showView('file');
+    dismissFilesOverlay();
     renderFileTabs();
     renderFileView();
   }
 
+  // On narrow screens the files panel is a fixed overlay that would cover the
+  // file we just opened, so step out of its way.
+  function dismissFilesOverlay() {
+    if (filesCollapsed || window.innerWidth > 900) return;
+    filesCollapsed = true;
+    renderFilesPanel();
+  }
+
   function openDiffTab(path, root = fileRoot) {
     const project = fileProject();
-    if (!project) { tell('请先选择一个项目。'); return; }
+    if (!project) { fail(new Error('请先选择一个项目。')); return; }
     fileRoot = root;
     const key = 'diff:' + project + ':' + root + ':' + path;
     if (!openFiles.some(file => file.key === key)) openFiles.push({ key, project, path, kind: 'diff', root });
     activeByProject.set(project, key);
     showView('file');
+    dismissFilesOverlay();
+    renderFileTabs();
+    renderFileView();
+  }
+
+  // Opens a file the terminal printed, even when it lives outside the project
+// tree. The server already resolved it against the terminal's cwd; `root`
+// decides whether reading/writing goes through the local disk or SSH.
+  function openPathTab(info) {
+    const project = fileProject();
+    if (!project || !info?.absolute) { fail(new Error('请先选择一个项目。')); return; }
+    const root = info.root === 'remote' ? 'remote' : 'local';
+    const absolute = info.absolute;
+    const key = 'path:' + project + ':' + root + ':' + absolute;
+    let file = openFiles.find(item => item.key === key);
+    if (!file) {
+      file = { key, project, path: absolute, kind: 'path', root, absolute, line: 0, column: 0 };
+      openFiles.push(file);
+    }
+    if (info.line) {
+      file.line = Number(info.line) || 0;
+      file.column = Number(info.column) || 0;
+      file.jumped = false;
+    }
+    fileRoot = root;
+    activeByProject.set(project, key);
+    showView('file');
+    dismissFilesOverlay();
     renderFileTabs();
     renderFileView();
   }
@@ -4290,6 +4720,7 @@
 
   function openFileMenu(event, file) {
     const buffer = editorBuffers.get(file.key);
+    const editable = file.kind !== 'diff';
     openMenu({ x: event.clientX, y: event.clientY }, [
       {
         label: file.kind === 'diff' ? '查看差异' : '在 File 视图打开',
@@ -4300,14 +4731,13 @@
           renderFileView();
         },
       },
-      ...(file.kind === 'file' ? [
+      ...(editable ? [
         { label: '保存修改', hint: 'Ctrl+S', disabled: !buffer?.dirty, run: () => void saveEditorFile(file) },
-        { label: '查看 Git 差异', run: () => openDiffTab(file.path, file.root) },
-        { label: '添加到附件', run: () => void addProjectAttachment(file.project, file.path, file.root) },
+        ...(file.kind === 'file' ? [{ label: '查看 Git 差异', run: () => openDiffTab(file.path, file.root) }] : []),
+        fileAttachAction(file),
       ] : []),
-      { label: '插入文件路径', run: () => insertFileReference(file.project, file.root, file.path) },
-      copyPathItem(file.project, file.root, file.path, false),
-      copyPathItem(file.project, file.root, file.path, true),
+      fileInsertAction(file),
+      ...filePathMenuItems(file),
       '-',
       { label: '关闭标签', run: () => requestCloseFile(file, fileTabs) },
     ]);
@@ -4354,7 +4784,7 @@
       tab.setAttribute('role', 'tab');
       tab.setAttribute('aria-selected', String(file.key === key));
       tab.append(icon(file.kind === 'diff' ? 'git' : 'file'),
-        Object.assign(document.createElement('span'), { className: 'ft-name', textContent: file.path.split('/').at(-1) }));
+        Object.assign(document.createElement('span'), { className: 'ft-name', textContent: fileBaseName(file.path) }));
       if (file.root === 'remote') tab.append(Object.assign(document.createElement('span'), { className: 'ft-root', textContent: '远程', title: '远程目录' }));
       if (editorBuffers.get(file.key)?.dirty) tab.append(Object.assign(document.createElement('span'), { className: 'ft-dirty', title: '有未保存的修改' }));
       const close = Object.assign(document.createElement('button'), { type: 'button', className: 'ft-close', title: '关闭', tabIndex: -1 });
@@ -4368,7 +4798,16 @@
       };
       tab.oncontextmenu = event => { event.preventDefault(); openFileMenu(event, file); };
       tab.ondragstart = event => {
-        setFileDrag(event, file.project, file.path, file.root);
+        if (file.kind === 'path') {
+          const value = file.absolute || file.path;
+          event.dataTransfer.setData('application/x-cc-file', JSON.stringify({
+            project: file.project, path: value, root: file.root, dir: false, external: true, absolute: value,
+          }));
+          event.dataTransfer.setData('text/plain', value);
+          event.dataTransfer.effectAllowed = 'copy';
+        } else {
+          setFileDrag(event, file.project, file.path, file.root);
+        }
         // The extra type lets another tab accept this drag as a reorder.
         event.dataTransfer.setData('application/x-cc-tab', file.key);
         event.dataTransfer.effectAllowed = 'copyMove';
@@ -4428,6 +4867,9 @@
   }
 
   function fullFilePath(file) {
+    // Files opened from terminal output live outside the project tree; show
+    // their printed absolute path instead of a project-relative one.
+    if (file.kind === 'path') return (file.root === 'remote' ? '远程 · ' : '') + (file.absolute || file.path);
     if (file.root === 'remote') {
       const directory = remoteInfo.get(file.project)?.remote?.directory;
       return '远程 · ' + (directory ? directory.replace(/\/+$/, '') + '/' + file.path : file.path);
@@ -4438,7 +4880,7 @@
   // Breadcrumb: dim leading directories, emphasize the file name (VS Code style).
   function fillFileMetaPath(label, file) {
     const full = fullFilePath(file);
-    const name = file.path.split('/').at(-1);
+    const name = fileBaseName(file.path);
     const dir = full.endsWith(name) ? full.slice(0, -name.length) : '';
     label.replaceChildren();
     label.title = full;
@@ -4466,9 +4908,13 @@
     if (activeFileKey() === file.key) renderFileView();
     try {
       const mime = mediaMime(file.path);
-      const result = await call('read_project_file', mime
-        ? { project: file.project, path: file.path, root: file.root, media: true }
-        : { project: file.project, path: file.path, root: file.root });
+      const external = file.kind === 'path';
+      const result = await call(external ? 'read_path_file' : 'read_project_file', {
+        project: file.project,
+        path: external ? file.absolute : file.path,
+        root: file.root,
+        ...(mime ? { media: true } : {}),
+      });
       if (mime) {
         const bytes = Uint8Array.from(atob(result.data), char => char.charCodeAt(0));
         result.mediaUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
@@ -4499,6 +4945,9 @@
   function renderFileView() {
     const file = activeFileEntry();
     delete filePreview.dataset.media;
+    // The find bar belongs to one file; switching tabs (or closing the last
+    // file) should not leave a stale query pointing at another file.
+    if (fileFind.open && fileFind.key !== (file?.key || '')) hideFileFind();
     if (!file) {
       delete filePreview.dataset.editor;
       setFileStatus([], []);
@@ -4527,6 +4976,439 @@
     renderTextFile(file, cached.data);
   }
 
+  // ---- 文件视图：搜索 / 编辑 / 预览 ----
+  function fileBaseName(path) {
+    return String(path).split(/[\\/]/).filter(Boolean).at(-1) || String(path);
+  }
+
+  function isMarkdownPath(path) {
+    return /\.(md|markdown|mdx)$/i.test(path);
+  }
+
+  const fileModes = new Map();
+  const fileWrap = new Map();
+  function fileMode(file, editable) {
+    const value = fileModes.get(file.key);
+    if (value === 'preview') return 'preview';
+    if (value === 'edit' && editable) return 'edit';
+    return editable ? 'edit' : 'preview';
+  }
+
+  function modeButton(text, active, run) {
+    const button = metaButton(text, run);
+    button.setAttribute('aria-pressed', String(Boolean(active)));
+    return button;
+  }
+
+  function fileToolbarButtons(file, data) {
+    const editable = typeof data.text === 'string' && !data.binary && data.editable !== false;
+    // Preview is only for formats the page can actually render. Source code and
+    // plain text stay in the editor; Markdown keeps both modes side by side.
+    if (!editable || data.binary || !isMarkdownPath(file.path)) return [];
+    const mode = fileMode(file, editable);
+    return [
+      modeButton('编辑', mode === 'edit', () => setFileMode(file, 'edit')),
+      modeButton('预览', mode === 'preview', () => setFileMode(file, 'preview')),
+    ];
+  }
+
+  function setFileMode(file, mode) {
+    fileModes.set(file.key, mode === 'preview' ? 'preview' : 'edit');
+    renderFileView();
+  }
+
+  // Find/replace state shares one bar for every file; matches are recomputed
+  // from the file's current text whenever the view or the query changes.
+  const fileFind = { open: false, query: '', caseSensitive: false, regex: false, index: 0, matches: [], invalid: false, key: '' };
+  let fileFindTimer = null;
+
+  function findMatchesInText(text, query, { caseSensitive = false, regex = false } = {}) {
+    if (!query) return [];
+    let pattern;
+    try {
+      const source = regex ? query : query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      pattern = new RegExp(source, 'g' + (caseSensitive ? '' : 'i'));
+    } catch {
+      return null;
+    }
+    const matches = [];
+    let match;
+    while ((match = pattern.exec(text)) !== null && matches.length < 5000) {
+      if (!match[0]) { pattern.lastIndex += 1; continue; }
+      matches.push({ start: match.index, end: match.index + match[0].length });
+    }
+    return matches;
+  }
+
+  function fileText(file, data) {
+    return editorBuffers.get(file.key)?.text ?? data?.text ?? '';
+  }
+
+  function updateFileFindCount() {
+    const node = $('file-find-count');
+    if (!fileFind.open) { node.textContent = '0/0'; delete node.dataset.empty; return; }
+    if (fileFind.invalid) { node.textContent = '正则无效'; node.dataset.empty = 'true'; return; }
+    const total = fileFind.matches.length;
+    node.textContent = total ? (fileFind.index + 1) + '/' + total : '0/0';
+    if (Boolean(fileFind.query) && !total) node.dataset.empty = 'true';
+    else delete node.dataset.empty;
+  }
+
+  function hideFileFind() {
+    fileFind.open = false;
+    fileFind.matches = [];
+    fileFind.index = 0;
+    clearTimeout(fileFindTimer);
+    $('file-findbar').hidden = true;
+    updateFileFindCount();
+  }
+
+  function updateFindReplaceVisibility(file, data) {
+    const editable = Boolean(file && data && typeof data.text === 'string' && !data.binary &&
+      data.editable !== false && fileMode(file, true) === 'edit');
+    for (const id of ['file-replace-input', 'file-replace-one', 'file-replace-all']) $(id).hidden = !editable;
+  }
+
+  function refreshFileFind({ jump = false } = {}) {
+    if (!fileFind.open) return;
+    const file = activeFileEntry();
+    const data = file ? fileContents.get(file.key)?.data : null;
+    updateFindReplaceVisibility(file, data);
+    if (!file || !data || typeof data.text !== 'string' || data.binary) {
+      fileFind.matches = [];
+      fileFind.invalid = false;
+      updateFileFindCount();
+      return;
+    }
+    if (fileMode(file, data.editable !== false) === 'preview') {
+      renderFileView();
+      if (jump) requestAnimationFrame(scrollToActivePreviewHit);
+      return;
+    }
+    const matches = findMatchesInText(fileText(file, data), fileFind.query, fileFind);
+    fileFind.invalid = matches === null;
+    fileFind.matches = matches || [];
+    if (!fileFind.matches.length) fileFind.index = 0;
+    else fileFind.index = Math.min(fileFind.index, fileFind.matches.length - 1);
+    updateFileFindCount();
+    if (jump && fileFind.matches.length) jumpToEditorMatch(file);
+  }
+
+  function scheduleFileFind() {
+    clearTimeout(fileFindTimer);
+    fileFindTimer = setTimeout(() => refreshFileFind({ jump: true }), 140);
+  }
+
+  function jumpToEditorMatch(file) {
+    const cm = editorBuffers.get(file.key)?.view;
+    const match = fileFind.matches[fileFind.index];
+    if (!cm || typeof cm.posFromIndex !== 'function' || !match) return;
+    const from = cm.posFromIndex(match.start);
+    const to = cm.posFromIndex(match.end);
+    cm.setSelection(from, to);
+    cm.scrollIntoView({ from, to }, 60);
+  }
+
+  function scrollToActivePreviewHit() {
+    filePreview.querySelector('.file-code mark.ff-hit[data-active=true]')?.scrollIntoView({ block: 'center' });
+  }
+
+  function openFileFind(focusReplace = false) {
+    const file = activeFileEntry();
+    const data = file ? fileContents.get(file.key)?.data : null;
+    if (!file || file.kind === 'diff') { fail(new Error('先打开一个文件再搜索。')); return; }
+    if (!data || typeof data.text !== 'string' || data.binary) {
+      fail(new Error(data ? '这个文件不支持文本查找。' : '文件还没读取完，请稍后再试。'));
+      return;
+    }
+    const editable = data.editable !== false;
+    if (isMarkdownPath(file.path) && fileMode(file, editable) === 'preview') {
+      if (!editable) { fail(new Error('渲染预览不支持查找。')); return; }
+      fileModes.set(file.key, 'edit');
+      renderFileView();
+    }
+    fileFind.open = true;
+    fileFind.key = file.key;
+    $('file-findbar').hidden = false;
+    $('file-find-input').value = fileFind.query;
+    refreshFileFind({ jump: true });
+    const input = focusReplace && !$('file-replace-input').hidden ? $('file-replace-input') : $('file-find-input');
+    input.focus();
+    input.select();
+  }
+
+  function closeFileFind() {
+    if (!fileFind.open) return;
+    const file = activeFileEntry();
+    const data = file ? fileContents.get(file.key)?.data : null;
+    hideFileFind();
+    if (file && data && fileMode(file, data.editable !== false) === 'preview') renderFileView();
+  }
+
+  function stepFileFind(delta) {
+    if (!fileFind.open || !fileFind.matches.length) return;
+    fileFind.index = (fileFind.index + delta + fileFind.matches.length) % fileFind.matches.length;
+    const file = activeFileEntry();
+    const data = file ? fileContents.get(file.key)?.data : null;
+    if (!file || !data) return;
+    updateFileFindCount();
+    if (fileMode(file, data.editable !== false) === 'edit') jumpToEditorMatch(file);
+    else { renderFileView(); requestAnimationFrame(scrollToActivePreviewHit); }
+  }
+
+  function replaceCurrentFind() {
+    const file = activeFileEntry();
+    const buffer = file && editorBuffers.get(file.key);
+    const cm = buffer?.view;
+    const match = fileFind.matches[fileFind.index];
+    if (!cm || typeof cm.posFromIndex !== 'function' || !match) return;
+    cm.replaceRange($('file-replace-input').value, cm.posFromIndex(match.start), cm.posFromIndex(match.end));
+    buffer.text = cm.getValue();
+    buffer.dirty = buffer.text !== buffer.savedText;
+    updateEditorUI(file);
+    refreshFileFind({ jump: true });
+  }
+
+  function replaceAllFind() {
+    const file = activeFileEntry();
+    const buffer = file && editorBuffers.get(file.key);
+    const cm = buffer?.view;
+    if (!cm || typeof cm.posFromIndex !== 'function' || !fileFind.matches.length) return;
+    const replacement = $('file-replace-input').value;
+    const matches = [...fileFind.matches];
+    cm.operation(() => {
+      for (let index = matches.length - 1; index >= 0; index--) {
+        cm.replaceRange(replacement, cm.posFromIndex(matches[index].start), cm.posFromIndex(matches[index].end));
+      }
+    });
+    buffer.text = cm.getValue();
+    buffer.dirty = buffer.text !== buffer.savedText;
+    updateEditorUI(file);
+    tell('已替换 ' + matches.length + ' 处');
+    refreshFileFind({ jump: true });
+  }
+
+  function lineStartsFor(text) {
+    const starts = [0];
+    for (let index = 0; index < text.length; index++) if (text.charCodeAt(index) === 10) starts.push(index + 1);
+    return starts;
+  }
+
+  function lineIndexOf(starts, offset) {
+    let low = 0;
+    let high = starts.length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (starts[mid] <= offset) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  }
+
+  function rangesByLine(text, matches, activeIndex) {
+    const starts = lineStartsFor(text);
+    const byLine = new Map();
+    matches.forEach((match, index) => {
+      if (!match.end) return;
+      const first = lineIndexOf(starts, match.start);
+      const last = lineIndexOf(starts, Math.max(match.start, match.end - 1));
+      for (let line = first; line <= last; line++) {
+        const lineStart = starts[line];
+        const lineEnd = line + 1 < starts.length ? starts[line + 1] - 1 : text.length;
+        const start = Math.max(0, match.start - lineStart);
+        const end = Math.min(lineEnd, match.end) - lineStart;
+        if (end <= start) continue;
+        const list = byLine.get(line) || [];
+        list.push({ start, end, active: index === activeIndex });
+        byLine.set(line, list);
+      }
+    });
+    return byLine;
+  }
+
+  function codeLineNode(text, ranges, number) {
+    const line = document.createElement('span');
+    line.className = 'line';
+    line.dataset.line = String(number);
+    if (!ranges?.length) { line.textContent = text || '​'; return line; }
+    let cursor = 0;
+    for (const range of ranges) {
+      const start = Math.max(cursor, Math.min(text.length, range.start));
+      const end = Math.max(start, Math.min(text.length, range.end));
+      if (start > cursor) line.append(document.createTextNode(text.slice(cursor, start)));
+      if (end > start) {
+        const mark = document.createElement('mark');
+        mark.className = 'ff-hit';
+        if (range.active) mark.dataset.active = 'true';
+        mark.textContent = text.slice(start, end);
+        line.append(mark);
+      }
+      cursor = Math.max(cursor, end);
+    }
+    if (cursor < text.length) line.append(document.createTextNode(text.slice(cursor)));
+    return line;
+  }
+
+  // ---- Markdown preview: escaped text only, no raw HTML from the file ----
+  function safeMarkdownHref(url) {
+    return /^(https?:\/\/|mailto:|#|\/)/i.test(url) ? url : '';
+  }
+
+  const markdownInline = /(`([^`]+)`|\*\*([^*]+)\*\*|__([^_]+)__|~~([^~]+)~~|\*([^*\n]+)\*|_([^_\n]+)_|!\[([^\]]*)\]\(([^)\s]+)\)|\[([^\]]+)\]\(([^)\s]+)\)|<(https?:\/\/[^>\s]+)>)/g;
+
+  function appendMarkdownInline(parent, text) {
+    let cursor = 0;
+    for (const match of text.matchAll(markdownInline)) {
+      if (match.index > cursor) parent.append(text.slice(cursor, match.index));
+      const href = match[11] || match[12] || '';
+      if (match[2] !== undefined) parent.append(Object.assign(document.createElement('code'), { textContent: match[2] }));
+      else if (match[3] !== undefined) parent.append(Object.assign(document.createElement('strong'), { textContent: match[3] }));
+      else if (match[4] !== undefined) parent.append(Object.assign(document.createElement('strong'), { textContent: match[4] }));
+      else if (match[5] !== undefined) parent.append(Object.assign(document.createElement('del'), { textContent: match[5] }));
+      else if (match[6] !== undefined) parent.append(Object.assign(document.createElement('em'), { textContent: match[6] }));
+      else if (match[7] !== undefined) parent.append(Object.assign(document.createElement('em'), { textContent: match[7] }));
+      else if (match[8] !== undefined) {
+        const src = safeMarkdownHref(match[9]);
+        if (/^https?:\/\//i.test(src)) parent.append(Object.assign(document.createElement('img'), { alt: match[8], src, loading: 'lazy' }));
+        else parent.append(match[8] || match[9]);
+      } else if (match[10] !== undefined) {
+        const safe = safeMarkdownHref(href);
+        if (!safe) { parent.append(match[10]); }
+        else {
+          parent.append(Object.assign(document.createElement('a'), {
+            href: safe, textContent: match[10], rel: 'noopener noreferrer', target: '_blank',
+          }));
+        }
+      } else if (match[12] !== undefined) {
+        parent.append(Object.assign(document.createElement('a'), {
+          href: match[12], textContent: match[12], rel: 'noopener noreferrer', target: '_blank',
+        }));
+      }
+      cursor = match.index + match[0].length;
+    }
+    if (cursor < text.length) parent.append(text.slice(cursor));
+  }
+
+  function markdownFragment(text) {
+    const fragment = document.createDocumentFragment();
+    const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
+    let paragraph = [];
+    let list = null;
+    const flushParagraph = () => {
+      if (!paragraph.length) return;
+      const node = document.createElement('p');
+      paragraph.forEach((line, index) => {
+        if (index) node.append(document.createElement('br'));
+        appendMarkdownInline(node, line);
+      });
+      fragment.append(node);
+      paragraph = [];
+    };
+    const flushList = () => { if (list) { fragment.append(list.node); list = null; } };
+    for (let index = 0; index < lines.length; index++) {
+      const line = lines[index];
+      const fence = /^\s*(```|~~~)(.*)$/.exec(line);
+      if (fence) {
+        flushParagraph();
+        flushList();
+        const code = [];
+        index += 1;
+        const closing = new RegExp('^\\s*' + fence[1]);
+        while (index < lines.length && !closing.test(lines[index])) code.push(lines[index++]);
+        const pre = document.createElement('pre');
+        pre.append(Object.assign(document.createElement('code'), { textContent: code.join('\n') }));
+        fragment.append(pre);
+        continue;
+      }
+      if (!line.trim()) { flushParagraph(); flushList(); continue; }
+      const heading = /^\s{0,3}(#{1,6})\s+(.*?)\s*#*\s*$/.exec(line);
+      if (heading) {
+        flushParagraph();
+        flushList();
+        const node = document.createElement('h' + heading[1].length);
+        appendMarkdownInline(node, heading[2]);
+        fragment.append(node);
+        continue;
+      }
+      if (/^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/.test(line)) {
+        flushParagraph();
+        flushList();
+        fragment.append(document.createElement('hr'));
+        continue;
+      }
+      const quote = /^\s{0,3}>\s?(.*)$/.exec(line);
+      if (quote) {
+        flushParagraph();
+        flushList();
+        const blockquote = document.createElement('blockquote');
+        const node = document.createElement('p');
+        appendMarkdownInline(node, quote[1]);
+        blockquote.append(node);
+        fragment.append(blockquote);
+        continue;
+      }
+      const tableHead = /^\s*\|(.+)\|\s*$/.exec(line);
+      if (tableHead && index + 1 < lines.length && lines[index + 1].includes('-') &&
+          /^\s*\|?[\s:|-]+\|?\s*$/.test(lines[index + 1])) {
+        flushParagraph();
+        flushList();
+        const header = tableHead[1].split('|').map(cell => cell.trim());
+        const rows = [];
+        index += 1;
+        while (index + 1 < lines.length) {
+          const row = /^\s*\|(.+)\|\s*$/.exec(lines[index + 1]);
+          if (!row) break;
+          index += 1;
+          rows.push(row[1].split('|').map(cell => cell.trim()));
+        }
+        const table = document.createElement('table');
+        const head = document.createElement('thead');
+        const headRow = document.createElement('tr');
+        for (const cell of header) {
+          const th = document.createElement('th');
+          appendMarkdownInline(th, cell);
+          headRow.append(th);
+        }
+        head.append(headRow);
+        table.append(head);
+        if (rows.length) {
+          const body = document.createElement('tbody');
+          for (const row of rows) {
+            const tr = document.createElement('tr');
+            for (const cell of row) {
+              const td = document.createElement('td');
+              appendMarkdownInline(td, cell);
+              tr.append(td);
+            }
+            body.append(tr);
+          }
+          table.append(body);
+        }
+        fragment.append(table);
+        continue;
+      }
+      const unordered = /^\s*[-*+]\s+(.*)$/.exec(line);
+      const ordered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+      if (unordered || ordered) {
+        flushParagraph();
+        const kind = unordered ? 'ul' : 'ol';
+        if (!list || list.kind !== kind) {
+          flushList();
+          list = { kind, node: document.createElement(kind) };
+        }
+        const item = document.createElement('li');
+        appendMarkdownInline(item, (unordered || ordered)[1]);
+        list.node.append(item);
+        continue;
+      }
+      flushList();
+      paragraph.push(line);
+    }
+    flushParagraph();
+    flushList();
+    return fragment;
+  }
+
   function renderMediaFile(file, data) {
     delete filePreview.dataset.editor;
     filePreview.dataset.media = 'true';
@@ -4535,7 +5417,7 @@
     stage.className = 'file-media';
     let node;
     if (mime.startsWith('image/')) {
-      node = Object.assign(document.createElement('img'), { alt: file.path.split('/').at(-1), src: data.mediaUrl });
+      node = Object.assign(document.createElement('img'), { alt: fileBaseName(file.path), src: data.mediaUrl });
     } else if (mime.startsWith('audio/')) {
       node = Object.assign(document.createElement('audio'), { controls: true, preload: 'metadata', src: data.mediaUrl });
     } else {
@@ -4545,13 +5427,10 @@
     }
     stage.append(node);
     const actions = [];
-    if (data.size <= 5_000_000) {
-      actions.push({ label: '添加为附件', run: () => void addProjectAttachment(file.project, file.path, file.root) });
-    }
+    if (data.size <= 5_000_000) actions.push(fileAttachAction(file));
     actions.push(
-      { label: '插入路径', run: () => insertFileReference(file.project, file.root, file.path) },
-      copyPathItem(file.project, file.root, file.path, false),
-      copyPathItem(file.project, file.root, file.path, true),
+      fileInsertAction(file),
+      ...filePathMenuItems(file),
       { label: '在浏览器中打开', run: () => window.open(data.mediaUrl, '_blank', 'noopener') },
       '-',
       { label: '重新读取', run: () => { forgetFile(file.key); renderFileView(); } },
@@ -4567,53 +5446,96 @@
   function renderTextFile(file, data) {
     if (data.mediaUrl) { renderMediaFile(file, data); return; }
     const editable = typeof data.text === 'string' && !data.binary && data.editable !== false;
-    if (editable) { renderEditor(file, data); return; }
+    if (editable && fileMode(file, editable) === 'edit') { renderEditor(file, data, fileToolbarButtons(file, data)); return; }
+    renderFilePreview(file, data);
+  }
 
+  // Read-only source view (and the preview half of the 搜索 / 编辑 / 预览
+  // toolbar). CodeMirror is reserved for edit mode; here plain lines render
+  // search highlights and keep line-based drag/drop working.
+  function renderFilePreview(file, data) {
     delete filePreview.dataset.editor;
-    const code = document.createElement('pre');
-    code.className = 'file-code';
-    if (typeof data.text === 'string') {
-      const lines = data.text.split('\n');
-      const fragment = document.createDocumentFragment();
-      for (let index = 0; index < lines.length; index++) {
-        const line = document.createElement('span');
-        line.className = 'line';
-        line.dataset.line = String(index + 1);
-        line.textContent = lines[index] || '​';
-        fragment.append(line);
-      }
-      code.append(fragment);
-    }
+    const editable = typeof data.text === 'string' && !data.binary && data.editable !== false;
+    const markdown = !data.binary && isMarkdownPath(file.path);
+    // Rendered Markdown has no source line mapping, so hide the find bar
+    // instead of showing counts that no longer match what is on screen.
+    if (markdown && fileFind.open) hideFileFind();
+    const toolbar = fileToolbarButtons(file, data);
     const reload = () => {
       forgetFile(file.key);
       editorBuffers.delete(file.key);
       renderFileView();
     };
-    const toggleWrap = () => { code.dataset.wrap = String(code.dataset.wrap !== 'true'); };
     const actions = [
-      { label: '添加为附件', run: () => void addProjectAttachment(file.project, file.path, file.root) },
-      { label: '插入路径', run: () => insertFileReference(file.project, file.root, file.path) },
-      copyPathItem(file.project, file.root, file.path, false),
-      copyPathItem(file.project, file.root, file.path, true),
+      fileAttachAction(file),
+      fileInsertAction(file),
+      ...filePathMenuItems(file),
     ];
     if (!data.binary) {
       actions.push(
-        { label: '复制内容', run: () => copyText(data.text || '').then(() => tell('已复制文件内容'), fail) },
-        { label: '自动换行', checked: code.dataset.wrap === 'true', run: toggleWrap },
+        { label: '复制内容', run: () => copyText(fileText(file, data)).then(() => tell('已复制文件内容'), fail) },
+        {
+          label: '自动换行',
+          checked: fileWrap.get(file.key) === true,
+          run: () => {
+            fileWrap.set(file.key, fileWrap.get(file.key) !== true);
+            renderFileView();
+          },
+        },
       );
     }
     actions.push('-', { label: '重新读取', run: reload });
-    const meta = fileMetaRow(file, [fileSizeChip(data), fileMoreButton(actions)].filter(Boolean));
+    const meta = fileMetaRow(file, [fileSizeChip(data), ...toolbar, fileMoreButton(actions)].filter(Boolean));
     if (data.binary) {
       filePreview.replaceChildren(meta, previewNote('这是二进制文件，不支持预览；可以拖进输入框或添加为附件。'));
       setFileStatus([rootName(file.root), '二进制', sizeText(data.size)], ['只读']);
       return;
     }
+    const text = fileText(file, data);
+    if (markdown) {
+      const body = document.createElement('article');
+      body.className = 'file-markdown';
+      body.append(markdownFragment(text));
+      filePreview.replaceChildren(meta, body);
+      if (data.clipped) filePreview.append(previewNote('文件较大，只显示前 400,000 个字符。可以用 @引用 或添加到附件把完整文件交给 agent。'));
+      setFileStatus(
+        [rootName(file.root), fileLanguage(file.path), sizeText(data.size)],
+        ['UTF-8', data.eol === 'crlf' ? 'CRLF' : 'LF', data.bom ? 'BOM' : '', editable ? '预览' : '只读'],
+      );
+      return;
+    }
+    if (fileFind.open && fileFind.key === file.key) {
+      const matches = findMatchesInText(text, fileFind.query, fileFind);
+      fileFind.invalid = matches === null;
+      fileFind.matches = matches || [];
+      if (!fileFind.matches.length) fileFind.index = 0;
+      else fileFind.index = Math.min(fileFind.index, fileFind.matches.length - 1);
+      updateFileFindCount();
+    }
+    const byLine = fileFind.open && fileFind.matches.length
+      ? rangesByLine(text, fileFind.matches, fileFind.index)
+      : null;
+    const code = document.createElement('pre');
+    code.className = 'file-code';
+    code.dataset.wrap = String(fileWrap.get(file.key) === true);
+    const lines = text.split('\n');
+    const fragment = document.createDocumentFragment();
+    for (let index = 0; index < lines.length; index++) {
+      fragment.append(codeLineNode(lines[index], byLine?.get(index), index + 1));
+    }
+    code.append(fragment);
     filePreview.replaceChildren(meta, code);
+    if (file.kind === 'path' && file.line && !file.jumped) {
+      const target = code.querySelector('.line[data-line="' + Number(file.line) + '"]');
+      if (target) {
+        target.scrollIntoView({ block: 'center' });
+        file.jumped = true;
+      }
+    }
     if (data.clipped) filePreview.append(previewNote('文件较大，只显示前 400,000 个字符。可以用 @引用 或添加到附件把完整文件交给 agent。'));
     setFileStatus(
       [rootName(file.root), fileLanguage(file.path), sizeText(data.size)],
-      ['UTF-8', data.eol === 'crlf' ? 'CRLF' : 'LF', data.bom ? 'BOM' : '', '只读'],
+      ['UTF-8', data.eol === 'crlf' ? 'CRLF' : 'LF', data.bom ? 'BOM' : '', editable ? '预览' : '只读'],
     );
   }
 
@@ -4687,12 +5609,9 @@
     banner.append(note);
   }
 
-  function renderEditor(file, data) {
+  function renderEditor(file, data, extraButtons = []) {
     const buffer = editorBuffer(file, data);
     const dirty = Object.assign(document.createElement('span'), { className: 'dirty' });
-    const save = metaButton('保存', () => void saveEditorFile(file));
-    save.dataset.primary = 'true';
-    save.title = '保存（Ctrl+S）';
     const reload = () => {
       forgetFile(file.key);
       editorBuffers.delete(file.key);
@@ -4724,13 +5643,12 @@
       });
     }
     actions.push('-',
-      { label: '添加为附件', run: () => void addProjectAttachment(file.project, file.path, file.root) },
-      { label: '插入路径', run: () => insertFileReference(file.project, file.root, file.path) },
-      copyPathItem(file.project, file.root, file.path, false),
-      copyPathItem(file.project, file.root, file.path, true),
+      fileAttachAction(file),
+      fileInsertAction(file),
+      ...filePathMenuItems(file),
       { label: '复制内容', run: () => copyText(buffer.view?.getValue() ?? buffer.text).then(() => tell('已复制文件内容'), fail) },
     );
-    const meta = fileMetaRow(file, [fileSizeChip(data), dirty, save, fileMoreButton(actions)].filter(Boolean));
+    const meta = fileMetaRow(file, [fileSizeChip(data), ...extraButtons, dirty, fileMoreButton(actions)].filter(Boolean));
 
     const banner = document.createElement('div');
     banner.className = 'file-banner';
@@ -4739,7 +5657,7 @@
     area.className = 'file-editor';
     const cursorEl = Object.assign(document.createElement('span'), { className: 'fs-item', textContent: '行 1，列 1' });
     const statusDirty = Object.assign(document.createElement('span'), { className: 'fs-item dirty', textContent: '', hidden: true });
-    buffer.ui = { dirtyEl: dirty, save, banner, area, cursorEl, statusDirty };
+    buffer.ui = { dirtyEl: dirty, banner, area, cursorEl, statusDirty };
     filePreview.dataset.editor = 'true';
     filePreview.replaceChildren(meta, banner, area);
     setFileStatus(
@@ -4749,6 +5667,14 @@
     makeCodeEditor(area, file, buffer);
     updateEditorUI(file);
     renderEditorBanner(file);
+    // A path printed as file.js:12:3 opens at that position once.
+    if (file.kind === 'path' && file.line && !file.jumped && typeof buffer.view?.setCursor === 'function') {
+      const target = Math.max(0, Math.min(Number(file.line) - 1, buffer.view.lastLine?.() ?? Infinity));
+      buffer.view.setCursor({ line: target, ch: Math.max(0, (Number(file.column) || 1) - 1) });
+      buffer.view.scrollIntoView({ line: target, ch: 0 }, 80);
+      file.jumped = true;
+    }
+    if (fileFind.open && fileFind.key === file.key) refreshFileFind({ jump: false });
   }
 
   function makeCodeEditor(area, file, buffer) {
@@ -4814,10 +5740,11 @@
     buffer.text = buffer.view?.getValue() ?? buffer.text;
     updateEditorUI(file);
     try {
-      const result = await call('write_project_file', {
+      const external = file.kind === 'path';
+      const result = await call(external ? 'write_path_file' : 'write_project_file', {
         project: file.project,
         root: file.root,
-        path: file.path,
+        path: external ? file.absolute : file.path,
         text: buffer.text,
         hash: data.hash,
         eol: data.eol === 'crlf' ? 'crlf' : 'lf',
@@ -4835,7 +5762,7 @@
       } else if (result?.conflict) {
         buffer.conflict = { hash: result.hash };
         buffer.dirty = true;
-        tell('文件已在磁盘上变化，请选择重新加载或强制保存。');
+        fail(new Error('文件已在磁盘上变化，请选择重新加载或强制保存。'));
       } else if (result?.missing) {
         buffer.conflict = { missing: true };
         buffer.dirty = true;
@@ -4873,6 +5800,57 @@
     setFileStatus([rootName(file.root), 'Git 差异', file.path.split('/').at(-1)], ['只读']);
     filePreview.replaceChildren(meta, body);
   }
+
+  // Find bar wiring: one bar is shared by every File tab, and matches always
+  // come from the text currently shown (code preview or editor buffer).
+  $('file-find-input').oninput = () => {
+    fileFind.query = $('file-find-input').value;
+    fileFind.index = 0;
+    scheduleFileFind();
+  };
+  $('file-find-input').onkeydown = event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      if (fileFindTimer) {
+        clearTimeout(fileFindTimer);
+        fileFindTimer = null;
+        refreshFileFind({ jump: true });
+        return;
+      }
+      stepFileFind(event.shiftKey ? -1 : 1);
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeFileFind();
+      filePreview.focus({ preventScroll: true });
+    }
+  };
+  $('file-find-prev').onclick = () => stepFileFind(-1);
+  $('file-find-next').onclick = () => stepFileFind(1);
+  $('file-find-case').onclick = () => {
+    fileFind.caseSensitive = !fileFind.caseSensitive;
+    $('file-find-case').setAttribute('aria-pressed', String(fileFind.caseSensitive));
+    refreshFileFind({ jump: true });
+  };
+  $('file-find-regex').onclick = () => {
+    fileFind.regex = !fileFind.regex;
+    $('file-find-regex').setAttribute('aria-pressed', String(fileFind.regex));
+    refreshFileFind({ jump: true });
+  };
+  $('file-replace-one').onclick = () => replaceCurrentFind();
+  $('file-replace-all').onclick = () => replaceAllFind();
+  $('file-find-close').onclick = () => {
+    closeFileFind();
+    filePreview.focus({ preventScroll: true });
+  };
+  document.addEventListener('keydown', event => {
+    if (view !== 'file' || isCompositionKey(event) || event.altKey) return;
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      openFileFind();
+    }
+  });
 
   // Dragging selected lines out of the File view attaches them as context.
   // CodeMirror edits through a textarea, so its selection is read from the
@@ -5024,8 +6002,8 @@
 
   function startTreeEdit(mode, root, parent) {
     const project = fileProject();
-    if (!project) { tell('请先选择一个项目。'); return; }
-    if (root === 'remote' && !remoteOf(project)) { tell('这个项目还没有绑定远程目录。'); return; }
+    if (!project) { fail(new Error('请先选择一个项目。')); return; }
+    if (root === 'remote' && !remoteOf(project)) { fail(new Error('这个项目还没有绑定远程目录。')); return; }
     treeEdit = { project, root, mode, parent: parent || '', from: '', value: '', caret: 0, pristine: true, wantsFocus: true, busy: false };
     const expanded = expandedFor(project, root);
     expanded.add('');
@@ -5058,7 +6036,7 @@
     if (!edit || edit.busy) return;
     const name = String(rawValue ?? edit.value).trim();
     if (!name || name === '.' || name === '..' || /[\\/\0]/.test(name)) {
-      tell('名称不能为空，也不能包含斜杠。');
+      fail(new Error('名称不能为空，也不能包含斜杠。'));
       edit.pristine = false;
       edit.wantsFocus = true;
       renderFilesTree();
@@ -5492,10 +6470,14 @@
 
   // ---- 右侧 Git 面板 ----
   let gitPanelState = { key: '', sections: [], loading: false, error: '' };
+  // 'list' keeps the flat per-status rows; 'tree' nests the same changed files
+  // under their folders. Both views only ever contain changed paths.
+  let gitViewMode = 'list';
   // Collapse state for root sections and status groups; keys stay stable per project.
   const gitCollapsed = new Set();
   const gitSectionKey = (project, root) => project + '\u0000git\u0000' + root;
   const gitGroupKey = (project, root, id) => gitSectionKey(project, root) + '\u0000' + id;
+  const gitTreeKey = (project, root, id, path) => gitGroupKey(project, root, id) + '\u0000tree\u0000' + path;
 
   function gitGroups(files) {
     const staged = [];
@@ -5545,7 +6527,7 @@
     renderGitPanel();
   }
 
-  function gitFileButton(project, item, root) {
+  function gitFileButton(project, item, root, options = {}) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'git-file';
@@ -5554,7 +6536,9 @@
     button.title = (item.status === '??' ? '未跟踪' : statusLabel(item.status)) + ' · ' + item.name;
     const active = activeFileEntry();
     if (active?.kind === 'diff' && active.path === item.name && active.root === root) button.setAttribute('aria-current', 'true');
-    const slash = item.name.lastIndexOf('/');
+    if (options.depth !== undefined) button.style.paddingInlineStart = (6 + options.depth * 13) + 'px';
+    const label = options.label ?? item.name;
+    const slash = label.lastIndexOf('/');
     button.append(
       Object.assign(document.createElement('span'), { className: 'git-letter ' + statusClass(item.letter), textContent: item.letter }),
       Object.assign(document.createElement('span'), {
@@ -5564,18 +6548,90 @@
     );
     const path = button.lastChild;
     if (slash > 0) {
-      path.append(Object.assign(document.createElement('span'), { className: 'git-dir', textContent: item.name.slice(0, slash + 1) }));
-      path.append(item.name.slice(slash + 1));
+      path.append(Object.assign(document.createElement('span'), { className: 'git-dir', textContent: label.slice(0, slash + 1) }));
+      path.append(label.slice(slash + 1));
     } else {
-      path.textContent = item.name;
+      path.textContent = label;
     }
     button.onclick = () => openDiffTab(item.name, root);
     button.ondragstart = event => setFileDrag(event, project, item.name, root);
     return button;
   }
 
+  // Build a folder tree from changed paths only, so unchanged files and
+  // directories never show up in the Git panel.
+  function gitPathTree(items) {
+    const root = { name: '', path: '', dirs: new Map(), files: [] };
+    for (const item of items) {
+      const parts = item.name.split('/');
+      let node = root;
+      let path = '';
+      for (let index = 0; index < parts.length; index++) {
+        path = path ? path + '/' + parts[index] : parts[index];
+        if (index === parts.length - 1) {
+          node.files.push({ ...item, base: parts[index], path });
+          break;
+        }
+        let child = node.dirs.get(parts[index]);
+        if (!child) {
+          child = { name: parts[index], path, dirs: new Map(), files: [] };
+          node.dirs.set(parts[index], child);
+        }
+        node = child;
+      }
+    }
+    return root;
+  }
+
+  function gitFolderButton(project, root, groupId, node, depth) {
+    const key = gitTreeKey(project, root, groupId, node.path);
+    const open = !gitCollapsed.has(key);
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'git-file git-folder';
+    button.style.paddingInlineStart = (6 + depth * 13) + 'px';
+    button.setAttribute('aria-expanded', String(open));
+    button.title = node.path;
+    const chevron = icon('right');
+    chevron.classList.add('chev');
+    button.append(chevron, icon('folder'),
+      Object.assign(document.createElement('span'), { className: 'git-path', textContent: node.name }));
+    const count = countGitTreeFiles(node);
+    if (count) button.append(Object.assign(document.createElement('span'), { className: 'git-count', textContent: String(count) }));
+    button.onclick = () => {
+      if (open) gitCollapsed.add(key);
+      else gitCollapsed.delete(key);
+      renderGitPanel();
+    };
+    return { button, open };
+  }
+
+  function countGitTreeFiles(node) {
+    let count = node.files.length;
+    for (const child of node.dirs.values()) count += countGitTreeFiles(child);
+    return count;
+  }
+
+  function appendGitTree(container, project, section, group) {
+    const tree = gitPathTree(group.items);
+    const byName = (a, b) => a.name.localeCompare(b.name, undefined, { numeric: true });
+    const walk = (node, depth) => {
+      for (const child of [...node.dirs.values()].sort(byName)) {
+        const { button, open } = gitFolderButton(project, section.root, group.id, child, depth);
+        container.append(button);
+        if (open) walk(child, depth + 1);
+      }
+      for (const item of [...node.files].sort((a, b) => a.base.localeCompare(b.base, undefined, { numeric: true }))) {
+        container.append(gitFileButton(project, item, section.root, { depth, label: item.base }));
+      }
+    };
+    walk(tree, 0);
+  }
+
   function renderGitPanel() {
     const container = $('git-panel-sections');
+    $('git-view-list').setAttribute('aria-pressed', String(gitViewMode === 'list'));
+    $('git-view-tree').setAttribute('aria-pressed', String(gitViewMode === 'tree'));
     const project = fileProject();
     if (!project) {
       container.replaceChildren(treeNote('先选择一个项目。'));
@@ -5641,7 +6697,10 @@
             renderGitPanel();
           };
           groupBox.append(groupHead);
-          if (groupOpen) for (const item of group.items) groupBox.append(gitFileButton(project, item, section.root));
+          if (groupOpen) {
+            if (gitViewMode === 'tree') appendGitTree(groupBox, project, section, group);
+            else for (const item of group.items) groupBox.append(gitFileButton(project, item, section.root));
+          }
           box.append(groupBox);
         }
       }
@@ -5650,48 +6709,40 @@
     container.replaceChildren(fragment);
   }
 
-  // The composer is a single form element. It sits at the bottom of the main
-  // column normally, and moves into the right sidebar when the Chat tab is
-  // selected or the terminal occupies that bottom slot. The top-bar toggle can
-  // hide the bottom slot without switching the sidebar away from Files/Git;
-  // the same form is then reachable by opening the sidebar's Chat tab.
+  // The bottom form stays in its slot. The sidebar Chat tab has a second copy;
+  // both edit the same draft and attachments. The top-bar toggle controls the
+  // bottom copy normally and the sidebar copy while the terminal owns the slot;
+  // it never switches the sidebar tab by itself.
   function syncComposerPlacement() {
-    const inPanel = !filesCollapsed && (filesTab === 'chat' || terminalVisible);
-    if (inPanel) {
-      composerForm.hidden = false;
-      if (composerForm.parentElement !== chatPanelSlot) chatPanelSlot.append(composerForm);
-      composerForm.dataset.inPanel = 'true';
-      mainEl.style.setProperty('--composer-height', '0px');
-    } else {
-      if (composerForm.parentElement !== mainEl) mainEl.insertBefore(composerForm, $('toasts'));
-      delete composerForm.dataset.inPanel;
-      composerForm.hidden = composerHidden;
-    }
-    updateComposerToggle(inPanel);
+    composerForm.hidden = composerHidden;
+    const sideVisible = !filesCollapsed && filesTab === 'chat' && !composerSideHidden;
+    sideForm.hidden = !sideVisible;
+    updateComposerToggle();
+    requestAnimationFrame(autoGrowPrompt);
   }
 
-  function updateComposerToggle(inPanel) {
-    // While the form lives in the sidebar, the bottom slot is already free.
-    composerToggle.hidden = inPanel;
-    composerToggle.disabled = terminalVisible;
-    composerToggle.setAttribute('aria-pressed', String(composerHidden));
-    const label = composerHidden ? '显示底部输入框' : '隐藏底部输入框';
+  function updateComposerToggle() {
+    // The top-bar control governs the main column's bottom slot only: the
+    // composer when it is free, or the terminal that occupies it. The sidebar
+    // copy stays entirely user-controlled.
+    const showing = !composerHidden && !terminalVisible;
+    composerToggle.disabled = false;
+    composerToggle.setAttribute('aria-pressed', String(showing));
+    const label = showing ? '隐藏输入框' : '显示输入框';
     composerToggle.setAttribute('aria-label', label);
-    composerToggle.title = terminalVisible
-      ? '终端打开时输入框在右侧「对话」'
-      : composerHidden ? '显示底部输入框' : '隐藏底部输入框（需要时到右侧「对话」输入）';
+    composerToggle.title = terminalVisible ? '隐藏终端并显示输入框' : label;
   }
 
-  // File/tree menus insert into the composer; bring it back if it was hidden.
+  // File/tree menus insert into the composer; bring the nearest visible copy back.
   function revealComposer() {
-    if (!composerHidden) return;
-    composerHidden = false;
+    if (!filesCollapsed && filesTab === 'chat') composerSideHidden = false;
+    else composerHidden = false;
     syncComposerPlacement();
   }
 
   function setFilesTab(next, manual = false) {
     filesTab = next === 'git' ? 'git' : next === 'chat' ? 'chat' : 'files';
-    if (manual) chatAutoTab = '';
+    if (manual && filesTab === 'chat') composerSideHidden = false;
     $('files-tab-files').setAttribute('aria-selected', String(filesTab === 'files'));
     $('files-tab-git').setAttribute('aria-selected', String(filesTab === 'git'));
     $('files-tab-chat').setAttribute('aria-selected', String(filesTab === 'chat'));
@@ -5705,7 +6756,7 @@
     syncComposerPlacement();
     if (filesTab === 'git' && !filesCollapsed) void loadGitPanel();
     else if (filesTab === 'files' && !filesCollapsed) renderFilesTree();
-    if (manual && filesTab === 'chat') requestAnimationFrame(() => $('prompt').focus());
+    if (manual && filesTab === 'chat') requestAnimationFrame(() => focusComposer());
   }
 
   function filesWidthLimits() {
@@ -5807,6 +6858,7 @@
   const terminalPanel = $('terminal-panel');
   const terminalToggle = $('terminal-toggle');
   const terminalTabsEl = $('terminal-tabs');
+  const termScrollHint = $('term-scroll-hint');
   const terminalScreen = $('terminal-screen');
   const termCwd = $('term-cwd');
   const termSize = $('term-size');
@@ -5850,25 +6902,12 @@
     terminalToggle.setAttribute('aria-expanded', String(terminalVisible));
     document.body.toggleAttribute('data-terminal-visible', terminalVisible);
     if (terminalVisible) {
-      // The terminal takes the composer's old slot, so the same form moves to
-      // the sidebar's Chat section and the panel opens to show it.
-      if (filesTab !== 'chat') {
-        chatAutoTab = filesTab;
-        setFilesTab('chat');
-      }
-      if (filesCollapsed) {
-        filesCollapsed = false;
-        renderFilesPanel();
-      }
-      requestAnimationFrame(() => { fitActiveTerminal(); activeTerminal()?.term?.focus(); });
-    } else {
-      if (chatAutoTab) {
-        const restore = chatAutoTab;
-        chatAutoTab = '';
-        setFilesTab(restore);
-      }
-      syncComposerPlacement();
+      // The terminal only takes the main column's bottom slot. The sidebar
+      // stays exactly as the user arranged it: its tab, width and composer
+      // visibility are never changed from here.
+      requestAnimationFrame(() => { fitActiveTerminal(); activeTerminal()?.term?.focus(); updateTerminalScrollHint(); });
     }
+    syncComposerPlacement();
   }
 
   function applyTerminalHeight() {
@@ -5938,6 +6977,10 @@
       close.onclick = event => { event.stopPropagation(); void closeTerminalTab(tab.id); };
       item.append(label, root, close);
       item.onclick = () => activateTerminal(tab.id);
+      item.oncontextmenu = event => {
+        event.preventDefault();
+        openTerminalTabMenu(tab, event);
+      };
       item.onkeydown = event => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
@@ -5954,6 +6997,119 @@
       if (item.left < box.left) terminalTabsEl.scrollLeft -= box.left - item.left;
       else if (item.right > box.right) terminalTabsEl.scrollLeft += item.right - box.right;
     }
+    updateTerminalScrollHint();
+  }
+
+  // With many tabs the strip scrolls horizontally. When the user scrolls the
+  // selected tab out of view, mark the scrollbar edge it is hiding behind.
+  function updateTerminalScrollHint() {
+    const activeTab = terminalTabsEl.querySelector('.term-tab[aria-selected=true]');
+    if (!activeTab || terminalTabsEl.scrollWidth <= terminalTabsEl.clientWidth + 1) {
+      termScrollHint.hidden = true;
+      return;
+    }
+    const box = terminalTabsEl.getBoundingClientRect();
+    const item = activeTab.getBoundingClientRect();
+    if (item.right <= box.left + 1) {
+      termScrollHint.dataset.side = 'left';
+      termScrollHint.hidden = false;
+    } else if (item.left >= box.right - 1) {
+      termScrollHint.dataset.side = 'right';
+      termScrollHint.hidden = false;
+    } else {
+      termScrollHint.hidden = true;
+    }
+  }
+
+  // Ctrl+click a path printed in the terminal to open it in the File view. The
+  // server decides whether the file exists and resolves it against the
+  // terminal's directory, so paths outside the project tree work too.
+  const terminalTokenPattern = /[^\s'"`<>|]+/g;
+
+  function terminalPathCandidate(token) {
+    const lead = /^[([{<]+/.exec(token);
+    const offset = lead ? lead[0].length : 0;
+    const text = token.slice(offset).replace(/[)\]}>.,;!?]+$/, '');
+    if (!text || text.length > 4000 || text.includes('://')) return null;
+    const suffix = /(?::\d+(?::\d+)?|\(\d+,\d+\))$/.exec(text);
+    const path = suffix ? text.slice(0, -suffix[0].length) : text;
+    if (!path) return null;
+    const hasSeparator = /[\\/]/.test(path);
+    const hasExtension = /[^\\/]\.[A-Za-z][A-Za-z0-9_-]*$/.test(path);
+    const absolute = /^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/])/.test(path);
+    if (!hasExtension && !(absolute && hasSeparator)) return null;
+    if (!hasSeparator && !hasExtension) return null;
+    return { text, offset };
+  }
+
+  async function openTerminalPath(tab, text) {
+    const project = tab?.project || fileProject();
+    if (!project) { toast('请先选择一个项目。', true); return; }
+    try {
+      const result = await call('resolve_terminal_path', {
+        project, root: tab.root, cwd: tab.cwd || '', text,
+      }, 20000);
+      openPathTab(result);
+    } catch (error) {
+      toast(error.message, true);
+    }
+  }
+
+  function registerTerminalLinks(term, tab) {
+    if (typeof term.registerLinkProvider !== 'function') return;
+    term.registerLinkProvider({
+      provideLinks(lineNumber, callback) {
+        const buffer = term.buffer.active;
+        const target = lineNumber - 1;
+        // A printed path can wrap over several buffer rows; join the logical
+        // line so the server sees the whole path instead of its last fragment.
+        // `getWrappedRangeForLine` is not exposed on the public IBuffer in the
+        // bundled xterm, so walk `isWrapped` (set on continuation rows) instead.
+        let first = target;
+        let last = target;
+        while (first > 0 && buffer.getLine(first)?.isWrapped) first--;
+        while (buffer.getLine(last + 1)?.isWrapped) last++;
+        const segments = [];
+        const parts = [];
+        let offset = 0;
+        for (let index = first; index <= last; index++) {
+          const line = buffer.getLine(index);
+          if (!line) continue;
+          // Trim only the final fragment; earlier fragments are full-width and
+          // their characters (including spaces) must keep cell alignment.
+          const text = line.translateToString(index === last);
+          segments.push({ y: index + 1, start: offset, text });
+          parts.push(text);
+          offset += text.length;
+        }
+        if (!parts.length) { callback(undefined); return; }
+        const full = parts.join('');
+        const positionAt = value => {
+          const at = Math.max(0, Math.min(full.length - 1, value));
+          for (let index = segments.length - 1; index >= 0; index--) {
+            const segment = segments[index];
+            if (at >= segment.start) return { x: at - segment.start + 1, y: segment.y };
+          }
+          return { x: 1, y: segments[0].y };
+        };
+        const links = [];
+        for (const match of full.matchAll(terminalTokenPattern)) {
+          const candidate = terminalPathCandidate(match[0]);
+          if (!candidate) continue;
+          const start = positionAt(match.index + candidate.offset);
+          const end = positionAt(match.index + candidate.offset + candidate.text.length - 1);
+          links.push({
+            range: { start, end },
+            text: candidate.text,
+            activate(event) {
+              if (!event || (!event.ctrlKey && !event.metaKey)) return;
+              void openTerminalPath(tab, candidate.text);
+            },
+          });
+        }
+        callback(links.length ? links : undefined);
+      },
+    });
   }
 
   function ensureTerminalView(tab) {
@@ -5974,6 +7130,7 @@
     const fit = new FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(el);
+    registerTerminalLinks(term, tab);
     // Text dragged from the chat or a file path dropped here is pasted into the
     // shell as input (xterm adds bracketed-paste guards when the app enabled them).
     el.addEventListener('dragover', event => {
@@ -5992,14 +7149,24 @@
       if (typeof term.paste === 'function') term.paste(text);
       else queueTerminalInput(tab, text);
       term.focus();
-      toast('已粘贴到终端');
     });
     // Ctrl/Cmd+C copies a selection; with no selection it passes through as SIGINT.
+    // Ctrl/Cmd+V is left to the browser's native paste event (captured below)
+    // instead of xterm translating it to ^V. This keeps remote shells working
+    // exactly like the browser and avoids the quoted-insert state ^V triggers.
+    term.textarea?.addEventListener('paste', event => {
+      const text = event.clipboardData?.getData('text/plain');
+      if (!text) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!tab.closed && !tab.loading) term.paste(text);
+    }, true);
     term.attachCustomKeyEventHandler(event => {
       if (event.type !== 'keydown') return true;
+      if (!event.shiftKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') return false;
       if (!event.shiftKey && (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c' && term.hasSelection()) {
         void navigator.clipboard.writeText(term.getSelection()).then(
-          () => toast('已复制终端选中内容'),
+          () => {},
           () => toast('无法复制终端选中内容', true),
         );
         return false;
@@ -6025,31 +7192,29 @@
     });
   }
 
-  // Insert terminal output into the composer without submitting it. The
-  // composer lives in the sidebar when the terminal is open; reveal that tab
-  // if the user had switched to Files or Git.
+  // Insert terminal output into the composer without submitting it. When the
+  // terminal holds the bottom slot the user is aiming at the sidebar copy, so
+  // reveal the Chat tab; this only happens on an explicit terminal action.
   function insertComposerText(text) {
     if (!text) return;
     if (terminalVisible && (filesTab !== 'chat' || filesCollapsed)) {
-      if (filesTab !== 'chat') chatAutoTab = chatAutoTab || filesTab;
       filesCollapsed = false;
       setFilesTab('chat');
       renderFilesPanel();
     }
-    const prompt = $('prompt');
-    const start = prompt.selectionStart ?? prompt.value.length;
-    const end = prompt.selectionEnd ?? start;
-    const before = prompt.value.slice(0, start);
-    const after = prompt.value.slice(end);
+    const target = activePrompt();
+    const start = target.selectionStart ?? target.value.length;
+    const end = target.selectionEnd ?? start;
+    const before = target.value.slice(0, start);
+    const after = target.value.slice(end);
     let piece = text;
     if (before && !/\s$/.test(before) && !/^\s/.test(piece)) piece = '\n' + piece;
     if (after && !/\s$/.test(piece) && !/^\s/.test(after)) piece += '\n';
-    prompt.value = before + piece + after;
+    setPromptValue(before + piece + after);
     const caret = before.length + piece.length;
-    prompt.setSelectionRange(caret, caret);
-    prompt.dispatchEvent(new Event('input', { bubbles: true }));
-    prompt.focus();
-    toast('已插入终端选中内容');
+    target.setSelectionRange(caret, caret);
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    target.focus();
   }
 
   // xterm draws its own selection, so native text drag does not work. Track a
@@ -6091,10 +7256,21 @@
     if (tab.id === activeTerminalId) updateTerminalStatus(tab);
   }
 
+  // The xterm overlay scrollbar fades out after scrolling. Flag the screen while
+  // the buffer has scrollback so its track stays visible.
+  function syncTerminalScrollbar(tab) {
+    if (!tab?.el || !tab.term) return;
+    requestAnimationFrame(() => {
+      if (!tab.el || !tab.term) return;
+      tab.el.dataset.scrollable = String(tab.term.buffer.active.baseY > 0);
+    });
+  }
+
   function fitActiveTerminal() {
     const tab = activeTerminal();
     if (!tab?.term || !terminalVisible || tab.el?.dataset.active !== 'true') return;
     try { tab.fit.fit(); } catch { return; }
+    syncTerminalScrollbar(tab);
     const cols = tab.term.cols;
     const rows = tab.term.rows;
     if (cols === tab.cols && rows === tab.rows) return;
@@ -6124,6 +7300,7 @@
       if (token !== terminalWatchToken) return;
       if (result.truncated) tab.term.write('\r\n\x1b[90m[较早的输出已省略]\x1b[0m\r\n');
       if (result.data) tab.term.write(result.data);
+      syncTerminalScrollbar(tab);
       tab.offset = result.offset;
       if (result.cwd !== undefined) tab.cwd = result.cwd;
       if (result.cols) tab.cols = result.cols;
@@ -6136,6 +7313,7 @@
           const tail = await call('terminal_poll', { id: tab.id, offset: tab.offset, wait: 0 }, 5000);
           if (tail.data) tab.term.write(tail.data);
           tab.offset = tail.offset;
+          syncTerminalScrollbar(tab);
         } catch {}
         if (token !== terminalWatchToken) return;
         markTerminalClosed(tab, result.exitCode);
@@ -6165,11 +7343,11 @@
 
   async function addTerminal(root = 'local') {
     const project = fileProject();
-    if (!project) { tell('请先选择一个项目。'); return; }
+    if (!project) { fail(new Error('请先选择一个项目。')); return; }
     const wanted = root === 'remote' ? 'remote' : 'local';
     if (wanted === 'remote') {
       const info = await ensureRemote(project);
-      if (!info?.remote) { tell('这个项目还没有绑定远程目录。'); return; }
+      if (!info?.remote) { fail(new Error('这个项目还没有绑定远程目录。')); return; }
     }
     terminalVisible = true;
     applyTerminalVisibility();
@@ -6278,7 +7456,7 @@
 
   async function openTerminalCreateMenu() {
     const project = fileProject();
-    if (!project) { tell('请先选择一个项目。'); return; }
+    if (!project) { fail(new Error('请先选择一个项目。')); return; }
     const info = await ensureRemote(project);
     const remote = info?.remote || null;
     openMenu(termAddMenu, [
@@ -6292,6 +7470,31 @@
     ]);
   }
 
+  function openTerminalTabMenu(tab, event) {
+    const index = terminalTabs.indexOf(tab);
+    if (index < 0) return;
+    const left = terminalTabs.slice(0, index);
+    const right = terminalTabs.slice(index + 1);
+    const closeMany = items => {
+      for (const item of [...items]) void closeTerminalTab(item.id);
+    };
+    openMenu({ x: event.clientX, y: event.clientY }, [
+      { label: '关闭当前标签', run: () => void closeTerminalTab(tab.id) },
+      { label: '关闭其他标签', hint: terminalTabs.length > 1 ? String(terminalTabs.length - 1) : '', disabled: !left.length && !right.length, run: () => closeMany([...left, ...right]) },
+      '-',
+      { label: '关闭右侧全部', hint: right.length ? String(right.length) : '', disabled: !right.length, run: () => closeMany(right) },
+      { label: '关闭左侧全部', hint: left.length ? String(left.length) : '', disabled: !left.length, run: () => closeMany(left) },
+      '-',
+      {
+        label: '关闭全部标签',
+        danger: true,
+        confirm: '再点一次确认关闭全部',
+        disabled: !terminalTabs.length,
+        run: () => closeMany(terminalTabs),
+      },
+    ]);
+  }
+
   function openTerminalActions() {
     const tab = activeTerminal();
     const selection = tab?.term?.getSelection() || '';
@@ -6301,7 +7504,7 @@
         disabled: !selection,
         run: () => {
           void navigator.clipboard.writeText(selection).then(
-            () => toast('已复制终端选中内容'),
+            () => {},
             () => toast('无法复制终端选中内容', true),
           );
         },
@@ -6344,14 +7547,19 @@
   }
 
   function remoteFromForm() {
-    const kind = document.querySelector('input[name="remote-kind"]:checked')?.value === 'manual' ? 'manual' : 'alias';
+    const connection = connectionFromForm();
     const directory = $('remote-directory').value.trim();
     if (!directory) throw new Error('请填写远程目录。');
     if (!directory.startsWith('/')) throw new Error('远程目录必须是绝对路径，例如 /home/me/project。');
+    return { ...connection, directory };
+  }
+
+  function connectionFromForm() {
+    const kind = document.querySelector('input[name="remote-kind"]:checked')?.value === 'manual' ? 'manual' : 'alias';
     if (kind === 'alias') {
       const alias = $('remote-alias').value.trim();
       if (!alias) throw new Error('请填写 SSH 别名。');
-      return { kind, alias, directory };
+      return { kind, alias };
     }
     const host = $('remote-host').value.trim();
     if (!host) throw new Error('请填写远程主机。');
@@ -6359,11 +7567,241 @@
     const port = $('remote-port').value.trim();
     const identityFile = $('remote-key').value.trim();
     return {
-      kind, host, directory,
+      kind, host,
       ...(user ? { user } : {}),
       ...(port ? { port: Number(port) } : {}),
       ...(identityFile ? { identityFile } : {}),
     };
+  }
+
+  // ---- 全局 SSH 配置缓存：保存一次，任何项目都能直接选用 ----
+  let sshProfiles = [];
+
+  function sshProfileTarget(profile) {
+    return profile.kind === 'alias'
+      ? profile.alias + (profile.hint && profile.hint !== profile.alias ? '（' + profile.hint + '）' : '')
+      : (profile.user ? profile.user + '@' : '') + profile.host + (profile.port && profile.port !== 22 ? ':' + profile.port : '');
+  }
+
+  function sshCommandFor(profile) {
+    if (profile.kind === 'alias') return 'ssh ' + profile.alias;
+    const parts = ['ssh'];
+    if (profile.user) parts.push(profile.user + '@' + profile.host);
+    else parts.push(profile.host);
+    if (profile.port && profile.port !== 22) parts.push('-p', String(profile.port));
+    if (profile.identityFile) parts.push('-i', '"' + profile.identityFile.replace(/"/g, '\\"') + '"');
+    return parts.join(' ');
+  }
+
+  function sshFeedback(text = '', error = false) {
+    const box = $('ssh-feedback');
+    box.textContent = text;
+    box.dataset.error = String(Boolean(error));
+  }
+
+  // The left-panel list and the project dialog share one cached profile list.
+  // Parse the common `ssh user@host -p 22` forms in the page as well. The
+  // current server parses `command` itself, but a server process that was
+  // started before this change only accepts structured connection fields.
+  // Sending both keeps SSH saving working until that process is restarted.
+  function parseSshCommandFields(text) {
+    const tokens = [];
+    for (const match of text.matchAll(/"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g)) {
+      tokens.push(match[1] !== undefined ? match[1].replace(/\\(["\\])/g, '$1') : match[2] !== undefined ? match[2] : match[3]);
+    }
+    if (!tokens.length) return null;
+    if (tokens[0].toLowerCase() === 'ssh') tokens.shift();
+    if (!tokens.length) return null;
+    let host = '';
+    let user = '';
+    let port = 22;
+    let identityFile = '';
+    const takesValue = new Set(['-b', '-c', '-D', '-E', '-e', '-F', '-I', '-J', '-L', '-m', '-O', '-o', '-Q', '-R', '-S', '-W', '-w']);
+    for (let index = 0; index < tokens.length; index++) {
+      const token = tokens[index];
+      if (token === '--') {
+        const rest = tokens.slice(index + 1).filter(item => !item.startsWith('-'));
+        if (rest.length !== 1) return null;
+        host = rest[0];
+        break;
+      }
+      if (token === '-p') { port = Number(tokens[++index]); continue; }
+      if (token === '-l') { user = tokens[++index] || ''; continue; }
+      if (token === '-i') { identityFile = tokens[++index] || ''; continue; }
+      if (/^-p\d+$/.test(token)) { port = Number(token.slice(2)); continue; }
+      if (/^-l.+/.test(token)) { user = token.slice(2); continue; }
+      if (/^-i.+/.test(token)) { identityFile = token.slice(2); continue; }
+      if (takesValue.has(token)) { index++; continue; }
+      if (token.startsWith('-')) continue;
+      if (host) return null;
+      host = token;
+    }
+    if (!host) return null;
+    const at = host.lastIndexOf('@');
+    if (at > 0) { user = host.slice(0, at); host = host.slice(at + 1); }
+    // The older server requires an absolute key path and cannot expand `~/`.
+    if (identityFile && !/^(?:[A-Za-z]:[\\/]|[\\/]|\\\\)/.test(identityFile)) return null;
+    const fields = { kind: 'manual', host };
+    if (user) fields.user = user;
+    if (Number.isInteger(port) && port !== 22) fields.port = port;
+    if (identityFile) fields.identityFile = identityFile;
+    return fields;
+  }
+
+  function renderSshGlobalProfiles() {
+    const list = $('ssh-list');
+    if (!sshProfiles.length) {
+      list.replaceChildren(Object.assign(document.createElement('div'), {
+        className: 'ssh-empty',
+        textContent: '还没有 SSH 配置。粘贴一条命令保存后会出现在这里。',
+      }));
+      return;
+    }
+    list.replaceChildren(...sshProfiles.map(profile => {
+      const item = Object.assign(document.createElement('div'), { className: 'ssh-item' });
+      const main = Object.assign(document.createElement('div'), { className: 'ssh-item-main' });
+      const name = Object.assign(document.createElement('strong'), {
+        textContent: profile.name,
+        title: profile.source === 'config' ? '来自 ~/.ssh/config' : '应用内保存的配置',
+      });
+      const target = Object.assign(document.createElement('small'), {
+        textContent: (profile.source === 'config' ? '~/.ssh/config · ' : '') + sshProfileTarget(profile),
+        title: sshCommandFor(profile),
+      });
+      main.append(name, target);
+      const actions = Object.assign(document.createElement('div'), { className: 'ssh-item-actions' });
+      const use = Object.assign(document.createElement('button'), { type: 'button', textContent: '项目…', title: '填入当前项目的远程目录设置' });
+      use.onclick = () => void useSshProfile(profile);
+      const copy = Object.assign(document.createElement('button'), { type: 'button', textContent: '复制', title: '复制 SSH 命令' });
+      copy.onclick = () => copyText(sshCommandFor(profile)).then(() => sshFeedback(''), error => sshFeedback(error.message, true));
+      actions.append(use, copy);
+      if (profile.source === 'saved') {
+        const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: '删除', title: '删除这个全局配置' });
+        remove.dataset.action = 'delete';
+        remove.onclick = () => void deleteSshProfile(profile);
+        actions.append(remove);
+      }
+      item.append(main, actions);
+      return item;
+    }));
+  }
+
+  async function useSshProfile(profile) {
+    const project = fileProject();
+    if (!project) { sshFeedback('请先在左侧选择一个项目。', true); return; }
+    sshFeedback('');
+    await openRemoteDialog(project);
+    await loadSshProfiles();
+    const select = $('remote-profile');
+    if (![...select.options].some(option => option.value === profile.id)) return;
+    select.value = profile.id;
+    applySshProfile(profile.id);
+  }
+
+  async function deleteSshProfile(profile) {
+    if (profile.source !== 'saved') return;
+    try {
+      const result = await call('delete_ssh_profile', { id: profile.id }, 15000);
+      sshProfiles = Array.isArray(result?.profiles) ? result.profiles : [];
+      renderSshProfiles();
+    } catch (error) {
+      sshFeedback(error.message, true);
+    }
+  }
+
+  function renderSshProfiles() {
+    const select = $('remote-profile');
+    const previous = select.value;
+    const placeholder = Object.assign(document.createElement('option'), { value: '', textContent: sshProfiles.length ? '选择已保存的配置…' : '还没有全局配置' });
+    select.replaceChildren(placeholder, ...sshProfiles.map(profile => Object.assign(document.createElement('option'), {
+      value: profile.id,
+      textContent: (profile.source === 'config' ? '~/.ssh/config · ' : '') + profile.name + ' — ' + sshProfileTarget(profile),
+    })));
+    if (sshProfiles.some(profile => profile.id === previous)) select.value = previous;
+    updateSshProfileDelete();
+    renderSshGlobalProfiles();
+  }
+
+  function updateSshProfileDelete() {
+    const profile = sshProfiles.find(item => item.id === $('remote-profile').value);
+    const button = $('remote-profile-delete');
+    button.disabled = !profile || profile.source !== 'saved';
+    button.textContent = '删除';
+    delete button.dataset.armed;
+    button.title = profile && profile.source !== 'saved'
+      ? '来自 ~/.ssh/config 的配置不需要删除'
+      : '删除选中的全局配置';
+  }
+
+  async function loadSshProfiles() {
+    try {
+      const result = await call('list_ssh_profiles', {}, 15000);
+      sshProfiles = Array.isArray(result?.profiles) ? result.profiles : [];
+    } catch {
+      sshProfiles = [];
+    }
+    renderSshProfiles();
+  }
+
+  function applySshProfile(id) {
+    const profile = sshProfiles.find(item => item.id === id);
+    if (!profile) return;
+    // Keep the directory the user already typed for this project.
+    fillRemoteForm({ ...profile, directory: $('remote-directory').value });
+    $('remote-profile-name').value = profile.name;
+    remoteStatus('已填入全局配置「' + profile.name + '」，保存绑定前仍会测试连接。');
+  }
+
+  async function saveSshProfileFromForm() {
+    let connection;
+    try {
+      connection = connectionFromForm();
+    } catch (error) {
+      remoteStatus(error.message, true);
+      return;
+    }
+    const fallback = connection.kind === 'alias'
+      ? connection.alias
+      : (connection.user ? connection.user + '@' : '') + connection.host;
+    const name = $('remote-profile-name').value.trim() || fallback;
+    const button = $('remote-profile-save');
+    button.disabled = true;
+    try {
+      const result = await call('save_ssh_profile', { profile: { ...connection, name } }, 15000);
+      sshProfiles = Array.isArray(result?.profiles) ? result.profiles : [];
+      renderSshProfiles();
+      $('remote-profile').value = result?.profile?.id || '';
+      $('remote-profile-name').value = name;
+      updateSshProfileDelete();
+      remoteStatus('已保存全局配置「' + name + '」。');
+    } catch (error) {
+      remoteStatus(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  async function deleteSshProfileById() {
+    const profile = sshProfiles.find(item => item.id === $('remote-profile').value);
+    if (!profile || profile.source !== 'saved') return;
+    const button = $('remote-profile-delete');
+    if (!button.dataset.armed) {
+      button.dataset.armed = 'true';
+      button.textContent = '确认删除';
+      remoteStatus('再点一次删除全局配置「' + profile.name + '」。');
+      return;
+    }
+    button.disabled = true;
+    try {
+      const result = await call('delete_ssh_profile', { id: profile.id }, 15000);
+      sshProfiles = Array.isArray(result?.profiles) ? result.profiles : [];
+      renderSshProfiles();
+      remoteStatus('已删除全局配置「' + profile.name + '」。');
+    } catch (error) {
+      remoteStatus(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   function updateRemoteRemove() {
@@ -6374,7 +7812,7 @@
   }
 
   async function openRemoteDialog(project = fileProject()) {
-    if (!project) { tell('请先选择一个项目。'); return; }
+    if (!project) { fail(new Error('请先选择一个项目。')); return; }
     remoteDialogProject = project;
     const request = ++remoteRequest;
     const cached = remoteInfo.get(project);
@@ -6386,6 +7824,7 @@
     fillRemoteForm(cached?.remote || null);
     updateRemoteRemove();
     $('remote-dialog').showModal();
+    void loadSshProfiles();
     try {
       const result = await call('get_project_remote', { project });
       if (request !== remoteRequest) return;
@@ -6485,12 +7924,20 @@
     termHeight = Math.round(Math.max(min, Math.min(max, target)));
     applyTerminalHeight();
   };
-  addEventListener('resize', () => { applyTerminalHeight(); });
+  addEventListener('resize', () => { applyTerminalHeight(); updateTerminalScrollHint(); });
 
   $('terminal-toggle').append(icon('terminal'));
   composerToggle.append(icon('keyboard'));
   composerToggle.onclick = () => {
-    if (terminalVisible) return;
+    // While the terminal holds the bottom slot, the button brings the composer
+    // back: the terminal panel is hidden (its processes keep running) and the
+    // main column shows the composer again.
+    if (terminalVisible) {
+      composerHidden = false;
+      setTerminalVisible(false);
+      requestAnimationFrame(() => $('prompt').focus());
+      return;
+    }
     composerHidden = !composerHidden;
     syncComposerPlacement();
     if (!composerHidden) requestAnimationFrame(() => $('prompt').focus());
@@ -6498,6 +7945,10 @@
   $('composer-close').append(icon('close'));
   $('composer-close').onclick = () => {
     composerHidden = true;
+    syncComposerPlacement();
+  };
+  sideView.close.onclick = () => {
+    composerSideHidden = true;
     syncComposerPlacement();
   };
   termAdd.append(icon('plus'));
@@ -6515,9 +7966,20 @@
   $('files-tab-files').onclick = () => setFilesTab('files', true);
   $('files-tab-git').onclick = () => setFilesTab('git', true);
   $('files-tab-chat').onclick = () => setFilesTab('chat', true);
+  $('git-view-list').onclick = () => {
+    if (gitViewMode === 'list') return;
+    gitViewMode = 'list';
+    renderGitPanel();
+  };
+  $('git-view-tree').onclick = () => {
+    if (gitViewMode === 'tree') return;
+    gitViewMode = 'tree';
+    renderGitPanel();
+  };
   $('files-new-file').onclick = () => startTreeEdit('file', fileRoot, '');
   $('files-new-folder').onclick = () => startTreeEdit('folder', fileRoot, '');
   terminalToggle.onclick = () => setTerminalVisible(!terminalVisible);
+  terminalTabsEl.addEventListener('scroll', updateTerminalScrollHint, { passive: true });
   $('term-close').onclick = () => setTerminalVisible(false);
   termAdd.onclick = () => void addTerminal('local');
   termAddMenu.onclick = () => void openTerminalCreateMenu();
@@ -6553,6 +8015,37 @@
   for (const radio of document.querySelectorAll('input[name="remote-kind"]')) {
     radio.onchange = () => { if (radio.checked) setRemoteKind(radio.value); };
   }
+  $('ssh-refresh').append(icon('refresh'));
+  $('ssh-refresh').onclick = () => void loadSshProfiles();
+  $('ssh-form').onsubmit = async event => {
+    event.preventDefault();
+    const command = $('ssh-command').value.trim();
+    if (!command) { sshFeedback('请粘贴一条 SSH 命令，例如 ssh root@host -p 22。', true); return; }
+    const parsed = parseSshCommandFields(command);
+    const fallbackName = parsed
+      ? (parsed.user ? parsed.user + '@' : '') + parsed.host + (parsed.port && parsed.port !== 22 ? ':' + parsed.port : '')
+      : '';
+    const name = $('ssh-name').value.trim() || fallbackName;
+    const profile = { command, name, ...(parsed || {}) };
+    const button = $('ssh-save');
+    button.disabled = true;
+    try {
+      const result = await call('save_ssh_profile', { profile }, 15000);
+      sshProfiles = Array.isArray(result?.profiles) ? result.profiles : [];
+      renderSshProfiles();
+      $('ssh-command').value = '';
+      $('ssh-name').value = '';
+      sshFeedback('');
+      $('ssh-command').focus();
+    } catch (error) {
+      sshFeedback(error.message, true);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  $('remote-profile').onchange = event => applySshProfile(event.target.value);
+  $('remote-profile-save').onclick = () => void saveSshProfileFromForm();
+  $('remote-profile-delete').onclick = () => void deleteSshProfileById();
   $('remote-test').onclick = () => remoteAction($('remote-test'), async () => {
     let remote;
     try { remote = remoteFromForm(); } catch (error) { remoteStatus(error.message, true); return; }
@@ -6608,14 +8101,17 @@
 
   // ---------- 补全：/ 命令、@ 文件 ----------
   let pop = { kind: '', items: [], index: 0, start: 0, end: 0 };
+  // Which composer owns the open completion list; both copies never show it at once.
+  let popView = prompt;
   let popToken = 0;
   let fileTimer = 0;
   let promptNeedsFocusReset = false;
   let promptFocusFrame = 0;
+  const isComposerPrompt = el => el === prompt || el === sideView.prompt;
 
   function isCompositionKey(event) {
     return event.isComposing || event.keyCode === 229 ||
-      (event.target === prompt && (promptComposing || promptEndingComposition));
+      (isComposerPrompt(event.target) && (promptComposing || promptEndingComposition));
   }
 
   function beginPromptComposition() {
@@ -6633,16 +8129,17 @@
   }
 
   function restorePromptFocus() {
+    const el = activePrompt();
     trackInputTrace('focus-reset');
-    const { selectionStart, selectionEnd, selectionDirection, scrollTop, scrollLeft } = prompt;
+    const { selectionStart, selectionEnd, selectionDirection, scrollTop, scrollLeft } = el;
     clearPromptComposition();
     closePop();
-    prompt.blur();
+    el.blur();
     window.focus();
-    prompt.focus({ preventScroll: true });
-    prompt.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
-    prompt.scrollTop = scrollTop;
-    prompt.scrollLeft = scrollLeft;
+    el.focus({ preventScroll: true });
+    el.setSelectionRange(selectionStart, selectionEnd, selectionDirection);
+    el.scrollTop = scrollTop;
+    el.scrollLeft = scrollLeft;
     promptNeedsFocusReset = false;
   }
 
@@ -6650,15 +8147,16 @@
     if (!promptNeedsFocusReset || promptFocusFrame) return;
     promptFocusFrame = requestAnimationFrame(() => {
       promptFocusFrame = 0;
+      const el = activePrompt();
       if (!promptNeedsFocusReset || document.hidden || !document.hasFocus() ||
-          document.activeElement !== prompt || promptComposing || promptEndingComposition) return;
+          document.activeElement !== el || promptComposing || promptEndingComposition) return;
       restorePromptFocus();
-      void updatePop();
+      void updatePop(el);
     });
   }
 
   function rememberPromptFocusLoss() {
-    if (document.activeElement !== prompt) return;
+    if (!isComposerPrompt(document.activeElement)) return;
     promptNeedsFocusReset = true;
     if (promptComposing || promptEndingComposition) clearPromptComposition();
   }
@@ -6683,7 +8181,7 @@
     const at = Date.now();
     if (at >= inputTraceUntil) return;
     if (inputTraceEvents.length === 120) inputTraceEvents.shift();
-    inputTraceEvents.push({ type, at, focused: document.hasFocus(), editor: document.activeElement === prompt,
+    inputTraceEvents.push({ type, at, focused: document.hasFocus(), editor: isComposerPrompt(document.activeElement),
       hidden: document.hidden, composing: promptComposing || promptEndingComposition });
   }
 
@@ -6705,24 +8203,21 @@
   addEventListener('focus', () => trackInputTrace('window-focus'));
   addEventListener('blur', () => trackInputTrace('window-blur'));
   document.addEventListener('visibilitychange', () => trackInputTrace('visibility'));
-  for (const [name, label] of [['focus', 'editor-focus'], ['blur', 'editor-blur'],
-    ['compositionstart', 'composition-start'], ['compositionupdate', 'composition-update'], ['compositionend', 'composition-end']]) {
-    prompt.addEventListener(name, () => trackInputTrace(label), true);
-  }
-  prompt.addEventListener('keydown', event => trackInputTrace(event.isComposing || event.keyCode === 229 ? 'key-ime' : 'key-other'), true);
-  prompt.addEventListener('beforeinput', event => trackInputTrace(event.isComposing || event.inputType === 'insertCompositionText' ?
-    'input-composition' : event.inputType === 'insertText' ? 'input-text' : 'input-other'), true);
 
   function closePop() {
     pop = { kind: '', items: [], index: 0, start: 0, end: 0 };
     popToken++;
     clearTimeout(fileTimer);
     $('pop').hidden = true;
+    sideView.pop.hidden = true;
   }
 
   function drawPop() {
-    $('pop').hidden = !pop.items.length;
-    $('pop').replaceChildren(...pop.items.map((item, index) => {
+    const target = popView === sideView.prompt ? sideView.pop : $('pop');
+    const other = target === $('pop') ? sideView.pop : $('pop');
+    other.hidden = true;
+    target.hidden = !pop.items.length;
+    target.replaceChildren(...pop.items.map((item, index) => {
       const row = document.createElement('button');
       row.type = 'button';
       row.setAttribute('aria-selected', String(index === pop.index));
@@ -6730,7 +8225,7 @@
       row.onmousedown = event => { event.preventDefault(); applyPop(index); };
       return row;
     }));
-    $('pop').querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+    target.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
   }
 
   function applyPop(index) {
@@ -6738,20 +8233,22 @@
     const item = pop.items[index];
     if (!item) return;
     promptHistory = null;
-    const text = $('prompt').value;
-    $('prompt').value = text.slice(0, pop.start) + item.insert + text.slice(pop.end);
+    const target = popView;
+    const text = target.value;
+    setPromptValue(text.slice(0, pop.start) + item.insert + text.slice(pop.end));
     const caret = pop.start + item.insert.length;
-    $('prompt').setSelectionRange(caret, caret);
-    $('prompt').focus();
+    target.setSelectionRange(caret, caret);
+    target.focus();
     closePop();
     updateControls();
-    void updatePop();
+    void updatePop(target);
   }
 
-  async function updatePop() {
+  async function updatePop(source = activePrompt()) {
     if (promptComposing || promptEndingComposition) return;
-    const text = $('prompt').value;
-    const caret = $('prompt').selectionStart;
+    popView = source;
+    const text = source.value;
+    const caret = source.selectionStart;
     const before = text.slice(0, caret);
     const project = session?.project || current;
     const slash = /^\/([\w:.-]*)$/.exec(before);
@@ -6792,7 +8289,7 @@
   function runLocal(name, arg) {
     if (running && name === 'rename') return fail(new Error('回复进行中，暂时不能重命名。'));
     promptHistory = null;
-    $('prompt').value = '';
+    setPromptValue('');
     closePop();
     updateControls();
     if (name === 'clear') return startNew(session?.project || current);
@@ -6831,7 +8328,7 @@
       } catch {
         $('addpath').hidden = false;
         $('addpath').focus();
-        tell('无法打开文件夹选择器，请手动粘贴项目路径。');
+        fail(new Error('无法打开文件夹选择器，请手动粘贴项目路径。'));
         return;
       }
       $('status').textContent = '';
@@ -6847,10 +8344,46 @@
     void perform(() => addProject($('addpath').value));
   };
 
-  function readPromptEntry() {
+  // The bottom and sidebar composers are two views of one draft. Either textarea
+  // can be typed in; the other mirrors text and caret, and the shared state
+  // (attachments, options, send enablement) is rendered in both.
+  let promptSyncLock = false;
+  let lastFocusedPrompt = null;
+  function composerPrompts() { return [prompt, sideView.prompt]; }
+  function activePrompt() {
+    for (const el of [document.activeElement, lastFocusedPrompt]) {
+      if ((el === prompt || el === sideView.prompt) && el.offsetParent !== null) return el;
+    }
+    if (prompt.offsetParent !== null) return prompt;
+    if (sideView.prompt.offsetParent !== null) return sideView.prompt;
+    return prompt;
+  }
+  function focusComposer(options) { activePrompt().focus(options); }
+  function mirrorPrompt(source) {
+    if (promptSyncLock) return;
+    const target = source === prompt ? sideView.prompt : prompt;
+    promptSyncLock = true;
+    const start = source.selectionStart;
+    const end = source.selectionEnd;
+    const direction = source.selectionDirection;
+    if (target.value !== source.value) target.value = source.value;
+    try { target.setSelectionRange(start, end, direction); } catch {}
+    promptSyncLock = false;
+    autoGrowPrompt();
+    updateControls();
+  }
+  function setPromptValue(value) {
+    promptSyncLock = true;
+    for (const el of composerPrompts()) if (el.value !== value) el.value = value;
+    promptSyncLock = false;
+    autoGrowPrompt();
+    updateControls();
+  }
+
+  function readPromptEntry(source = prompt) {
     return {
-      value: prompt.value, start: prompt.selectionStart, end: prompt.selectionEnd,
-      direction: prompt.selectionDirection, scrollTop: prompt.scrollTop,
+      value: source.value, start: source.selectionStart, end: source.selectionEnd,
+      direction: source.selectionDirection, scrollTop: source.scrollTop,
     };
   }
 
@@ -6870,33 +8403,49 @@
     const saved = clear ? null : promptDrafts.get(key);
     promptHistory = null;
     if (saved?.entry) writePromptEntry(saved.entry);
-    else prompt.value = '';
+    else setPromptValue('');
     images = saved?.images ? [...saved.images] : [];
     attachments = saved?.attachments ? [...saved.attachments] : [];
     renderThumbs();
     updateControls();
   }
 
-  function writePromptEntry(entry) {
-    prompt.value = entry.value;
-    prompt.setSelectionRange(entry.start, entry.end, entry.direction);
-    prompt.scrollTop = entry.scrollTop ?? prompt.scrollHeight;
+  function writePromptEntry(entry, source = prompt) {
+    setPromptValue(entry.value);
+    source.setSelectionRange(entry.start, entry.end, entry.direction);
+    source.scrollTop = entry.scrollTop ?? source.scrollHeight;
+    autoGrowPrompt();
     closePop();
     updateControls();
   }
 
-  function restoreHistoryDraft() {
+  // The composer grows with its content up to the CSS max-height, then scrolls
+  // instead of growing further. Hidden or detached states are skipped.
+  function autoGrowPrompt() {
+    for (const el of composerPrompts()) {
+      if (!el || el.offsetParent === null) continue;
+      const max = parseFloat(getComputedStyle(el).maxHeight);
+      const limit = Number.isFinite(max) && max > 0 ? max : 320;
+      el.style.height = 'auto';
+      const natural = el.scrollHeight;
+      el.style.height = Math.min(natural, limit) + 'px';
+      el.style.overflowY = natural > limit + 1 ? 'auto' : 'hidden';
+    }
+  }
+  window.addEventListener('resize', autoGrowPrompt);
+
+  function restoreHistoryDraft(source = prompt) {
     if (!promptHistory) return;
     const draft = promptHistory.entries.at(-1);
     promptHistory = null;
-    writePromptEntry(draft);
+    writePromptEntry(draft, source);
   }
 
-  function browsePromptHistory(event) {
+  function browsePromptHistory(event, source = prompt) {
     if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
     const previous = event.key === 'ArrowUp';
     if (promptHistory && promptHistory.id !== session?.id) promptHistory = null;
-    const current = readPromptEntry();
+    const current = readPromptEntry(source);
     if (!promptHistory) {
       if (!previous || !session || current.value) return;
       const entries = session.messages
@@ -6910,73 +8459,95 @@
     const next = index + (previous ? -1 : 1);
     if (next < 0 || next >= entries.length) return;
     entries[index] = current;
-    if (next === entries.length - 1) restoreHistoryDraft();
+    if (next === entries.length - 1) restoreHistoryDraft(source);
     else {
       promptHistory.index = next;
-      writePromptEntry(entries[next]);
+      writePromptEntry(entries[next], source);
     }
   }
 
-  prompt.addEventListener('compositionstart', beginPromptComposition);
-  prompt.addEventListener('compositionend', event => {
-    clearTimeout(promptCompositionTimer);
-    promptComposing = false;
-    promptEndingComposition = true;
-    updateControls();
-    // Some Chromium hosts deliver compositionend before the confirmation key.
-    promptCompositionTimer = setTimeout(() => {
-      clearPromptComposition();
-      if (document.activeElement === prompt) void updatePop();
+  function bindComposerPrompt(el) {
+    el.addEventListener('compositionstart', beginPromptComposition);
+    el.addEventListener('compositionend', event => {
+      clearTimeout(promptCompositionTimer);
+      promptComposing = false;
+      promptEndingComposition = true;
+      updateControls();
+      // Some Chromium hosts deliver compositionend before the confirmation key.
+      promptCompositionTimer = setTimeout(() => {
+        clearPromptComposition();
+        if (document.activeElement === el) void updatePop(el);
+        queuePromptFocusReset();
+        openLinkedSession();
+      }, 50);
+    });
+    el.oninput = event => {
+      lastFocusedPrompt = el;
+      promptHistory = null;
+      if (event.isComposing && !promptComposing) beginPromptComposition();
+      mirrorPrompt(el);
+      if (promptComposing || promptEndingComposition) return;
+      updateControls();
+      void updatePop(el);
+    };
+    el.onclick = () => {
+      lastFocusedPrompt = el;
       queuePromptFocusReset();
-      openLinkedSession();
-    }, 50);
-  });
-  prompt.oninput = event => {
-    promptHistory = null;
-    if (event.isComposing && !promptComposing) beginPromptComposition();
-    if (promptComposing || promptEndingComposition) return;
-    updateControls();
-    void updatePop();
-  };
-  prompt.onclick = event => {
-    queuePromptFocusReset();
-    void updatePop();
-  };
-  prompt.onfocus = queuePromptFocusReset;
-  prompt.onkeyup = event => {
-    if (isCompositionKey(event)) return;
-    if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Backspace', 'Delete'].includes(event.key)) void updatePop();
-  };
-  prompt.onblur = event => {
-    if (!event.relatedTarget) promptNeedsFocusReset = true;
-    closePop();
-    if (promptComposing) clearPromptComposition();
-  };
-
-  prompt.onkeydown = event => {
-    if (isCompositionKey(event)) {
-      event.stopPropagation();
-      return;
-    }
-    if (pop.items.length) {
-      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-        event.preventDefault();
-        pop.index = (pop.index + (event.key === 'ArrowDown' ? 1 : pop.items.length - 1)) % pop.items.length;
-        return drawPop();
+      void updatePop(el);
+    };
+    el.onfocus = () => {
+      lastFocusedPrompt = el;
+      queuePromptFocusReset();
+    };
+    el.onkeyup = event => {
+      if (isCompositionKey(event)) return;
+      if (['ArrowLeft', 'ArrowRight', 'Home', 'End', 'Backspace', 'Delete'].includes(event.key)) void updatePop(el);
+    };
+    el.onblur = event => {
+      if (!event.relatedTarget) promptNeedsFocusReset = true;
+      closePop();
+      if (promptComposing) clearPromptComposition();
+    };
+    el.onkeydown = event => {
+      if (isCompositionKey(event)) {
+        event.stopPropagation();
+        return;
       }
-      if (event.key === 'Escape') { event.preventDefault(); return closePop(); }
-      const exact = pop.kind === 'cmd' && $('prompt').value.slice(0, $('prompt').selectionStart) === pop.items[pop.index].label;
-      if ((event.key === 'Enter' && !event.shiftKey && !exact) || event.key === 'Tab') {
-        event.preventDefault();
-        return applyPop(pop.index);
+      if (pop.items.length) {
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          pop.index = (pop.index + (event.key === 'ArrowDown' ? 1 : pop.items.length - 1)) % pop.items.length;
+          return drawPop();
+        }
+        if (event.key === 'Escape') { event.preventDefault(); return closePop(); }
+        const exact = pop.kind === 'cmd' && el.value.slice(0, el.selectionStart) === pop.items[pop.index].label;
+        if ((event.key === 'Enter' && !event.shiftKey && !exact) || event.key === 'Tab') {
+          event.preventDefault();
+          return applyPop(pop.index);
+        }
       }
-    }
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') return browsePromptHistory(event);
-    if (event.key === 'Enter' && !event.shiftKey) {
+      if (event.key === 'ArrowUp' || event.key === 'ArrowDown') return browsePromptHistory(event, el);
+      if (event.key === 'Enter' && !event.shiftKey) {
+        event.preventDefault();
+        if (!$('send').disabled) event.target.form.requestSubmit();
+      }
+    };
+    el.onpaste = event => {
+      const files = [...(event.clipboardData?.files || [])];
+      if (!files.length) return;
       event.preventDefault();
-      if (!$('send').disabled) event.target.form.requestSubmit();
+      void addFiles(files);
+    };
+    for (const [name, label] of [['focus', 'editor-focus'], ['blur', 'editor-blur'],
+      ['compositionstart', 'composition-start'], ['compositionupdate', 'composition-update'], ['compositionend', 'composition-end']]) {
+      el.addEventListener(name, () => trackInputTrace(label), true);
     }
-  };
+    el.addEventListener('keydown', event => trackInputTrace(event.isComposing || event.keyCode === 229 ? 'key-ime' : 'key-other'), true);
+    el.addEventListener('beforeinput', event => trackInputTrace(event.isComposing || event.inputType === 'insertCompositionText' ?
+      'input-composition' : event.inputType === 'insertText' ? 'input-text' : 'input-other'), true);
+  }
+  bindComposerPrompt(prompt);
+  bindComposerPrompt(sideView.prompt);
 
   async function requestTurnStop(id, turn) {
     if (!running || session?.id !== id || liveTurn !== turn || liveIsStopping ||
@@ -6997,7 +8568,7 @@
     }
   }
 
-  document.querySelector('form').onsubmit = event => {
+  composerForm.onsubmit = event => {
     event.preventDefault();
     if ($('send').disabled || promptComposing || promptEndingComposition) return;
     const submitted = prompt.value;
@@ -7025,8 +8596,7 @@
       attachments = attachments.filter(file => !sentFiles.includes(file));
       if (prompt.value === submitted) {
         if (draft) writePromptEntry(draft);
-        else prompt.value = '';
-        closePop();
+        else { setPromptValue(''); closePop(); }
       }
       renderThumbs();
       if (queued && watchId === id) return;
@@ -7036,6 +8606,7 @@
       await refresh();
     });
   };
+  sideForm.onsubmit = composerForm.onsubmit;
 
   function setComposerOption(option, value) {
     const showModeWarning = () => {
@@ -7096,7 +8667,7 @@
       await perform(async () => {
         if (reloaded) {
           current = reloaded.current;
-          $('prompt').value = reloaded.draft;
+          setPromptValue(reloaded.draft);
           for (const [key, value] of reloaded.promptDrafts || []) promptDrafts.set(key, value);
           renderThumbs();
           if (!reloaded.id && !reloaded.draftOptions) {
@@ -7120,6 +8691,9 @@
         if (terminalMaximized) setTerminalMaximized(true);
       }
       if (restored?.running && session?.id === reloaded.id) void watch(session.id, restored.queued);
+      renderOverview();
+      autoGrowPrompt();
+      void loadSshProfiles();
     } catch (error) {
       fail(error);
     }

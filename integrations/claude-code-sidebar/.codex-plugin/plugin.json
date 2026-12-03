@@ -5,10 +5,10 @@
   "mcpServers": "./.mcp.json",
   "requires_local_executor": true,
   "interface": {
-    "displayName": "codex-cc",
+    "displayName": "uni-agent",
     "shortDescription": "在 Codex 中管理本机代码会话的独立扩展",
     "category": "Productivity",
-    "logo": "./assets/claude-code.png",
-    "composerIcon": "./assets/claude-code.png"
+    "logo": "./assets/uni-agent.png",
+    "composerIcon": "./assets/uni-agent.png"
   }
 }

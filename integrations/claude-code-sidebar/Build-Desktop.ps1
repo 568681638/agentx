@@ -1,4 +1,4 @@
-# Build a double-click codex-cc desktop package.
+# Build a double-click uni-agent desktop package.
 #
 # The package contains the app files plus a tiny C# launcher. It reuses the installed
 # Node.js and Microsoft Edge instead of bundling a browser runtime, so the whole folder
@@ -10,7 +10,7 @@ param(
     [int]$Port = 47822,
     [string]$DataRoot = (Join-Path $env:LOCALAPPDATA 'ClaudeCodeSidebar-dev'),
     [string]$DefaultProject = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path,
-    [string]$OutputDir = (Join-Path $PSScriptRoot 'dist/codex-cc'),
+    [string]$OutputDir = (Join-Path $PSScriptRoot 'dist/uni-agent'),
     [string]$NodePath = '',
     [string]$EdgePath = '',
     [string]$WindowSize = '1440,920',
@@ -60,7 +60,7 @@ foreach ($item in $items) {
     Copy-Item -LiteralPath $path -Destination $app -Recurse -Force
 }
 
-$icon = Join-Path $source 'assets\claude-code.ico'
+$icon = Join-Path $source 'assets\uni-agent.ico'
 if (-not (Test-Path -LiteralPath $icon)) {
     throw "Missing app icon: $icon"
 }
@@ -73,7 +73,7 @@ if (-not (Test-Path -LiteralPath $csc)) {
     throw "The .NET Framework compiler (csc.exe) was not found."
 }
 
-$exe = Join-Path $OutputDir 'codex-cc.exe'
+$exe = Join-Path $OutputDir 'uni-agent.exe'
 $cscArgs = @(
     '-nologo', '-target:winexe', '-optimize+', '-codepage:65001',
     "-out:$exe", "-win32icon:$icon", '-r:System.Web.Extensions.dll',
@@ -96,19 +96,19 @@ $json = $config | ConvertTo-Json
 
 if ($CreateShortcut) {
     $shell = New-Object -ComObject WScript.Shell
-    $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'codex-cc.lnk'))
+    $link = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'uni-agent.lnk'))
     $link.TargetPath = $exe
     $link.WorkingDirectory = $OutputDir
     $link.IconLocation = $exe + ',0'
-    $link.Description = 'codex-cc'
+    $link.Description = 'uni-agent'
     $link.Save()
 }
 
 $size = [math]::Round(((Get-ChildItem -LiteralPath $OutputDir -Recurse -File | Measure-Object -Property Length -Sum).Sum / 1MB), 1)
 Write-Host ""
-Write-Host "codex-cc desktop package: $OutputDir"
+Write-Host "uni-agent desktop package: $OutputDir"
 Write-Host "  size:      $size MB (Node.js and Edge are shared, not bundled)"
 Write-Host "  launch:    $exe"
 Write-Host "  data:      $DataRoot"
 Write-Host "  window:    http://127.0.0.1:$Port/"
-if ($CreateShortcut) { Write-Host "  shortcut:  Desktop\codex-cc.lnk" }
+if ($CreateShortcut) { Write-Host "  shortcut:  Desktop\uni-agent.lnk" }

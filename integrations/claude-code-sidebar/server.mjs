@@ -12,14 +12,14 @@ import { promisify } from 'node:util';
 import { claudeId, createClaudeAgent, nativeIdPattern, sdkCheckpointEnvironment } from './agents/claude.mjs';
 import { createCodexAgent } from './agents/codex.mjs';
 import { clip, rawStore } from './agents/shared.mjs';
-import { normalizeRemote, remoteLabel, runRemote, shellQuote, testRemote,
+import { normalizeRemote, normalizeSshProfile, parseSshCommand, readSshConfigHosts, remoteLabel, runRemote, shellQuote, testRemote,
   hashRemote, listRemote, readRemote, writeRemote, gitRemoteDiff, gitRemoteStatus,
   createRemoteFile, createRemoteDir, removeRemotePath, renameRemotePath,
   closeRemoteChannels } from './remote.mjs';
 import { createTerminals } from './terminal.mjs';
 
 const resourceUri = 'ui://claude-code/chat.html';
-const appName = 'codex-cc';
+const appName = 'uni-agent';
 // Codex can reuse an app descriptor from another worker during an update.
 const previousResourceUri = /^ui:\/\/claude-code\/chat-v(?:[2-9]|10)\.html$/;
 const mimeType = 'text/html;profile=mcp-app';
@@ -29,6 +29,7 @@ const projectsFile = join(directory, '..', 'projects.json');
 const namesFile = join(directory, '..', 'project-names.json');
 const layoutFile = join(directory, '..', 'project-layout.json');
 const remotesFile = join(directory, '..', 'project-remotes.json');
+const sshProfilesFile = join(directory, '..', 'ssh-profiles.json');
 const clipboardDirectory = join(directory, '..', 'clipboard-history');
 const clipboardId = /^\d{13}-[0-9a-f-]{36}\.txt$/;
 const clipboardSettings = join(clipboardDirectory, 'settings.json');
@@ -66,7 +67,7 @@ const agents = {
 const { procs } = agents.claude;
 const fileCache = new Map();
 const icons = [{
-  src: 'data:image/png;base64,' + await readFile(new URL('./assets/claude-code.png', import.meta.url), 'base64'),
+  src: 'data:image/png;base64,' + await readFile(new URL('./assets/uni-agent.png', import.meta.url), 'base64'),
   mimeType: 'image/png',
   sizes: ['64x64'],
 }];
@@ -117,6 +118,12 @@ const tools = [
     ['set_project_remote', { project: { type: 'string' }, remote: { type: 'object' } }],
     ['remove_project_remote', { project: { type: 'string' } }],
     ['test_project_remote', { remote: { type: 'object' } }],
+    ['list_ssh_profiles', {}],
+    ['save_ssh_profile', { profile: { type: 'object' } }],
+    ['delete_ssh_profile', { id: { type: 'string' } }],
+    ['resolve_terminal_path', { project: { type: 'string' }, root: { enum: ['local', 'remote'] }, cwd: { type: 'string' }, text: { type: 'string' } }],
+    ['read_path_file', { project: { type: 'string' }, path: { type: 'string' }, base64: { type: 'boolean' }, media: { type: 'boolean' }, root: { enum: ['local', 'remote'] } }],
+    ['write_path_file', { project: { type: 'string' }, path: { type: 'string' }, text: { type: 'string' }, hash: { type: 'string' }, eol: { enum: ['lf', 'crlf'] }, bom: { type: 'boolean' }, force: { type: 'boolean' }, root: { enum: ['local', 'remote'] } }],
     ['terminal_open', { project: { type: 'string' }, root: { enum: ['local', 'remote'] }, cwd: { type: 'string' }, cols: { type: 'integer' }, rows: { type: 'integer' } }],
     ['terminal_input', { id: { type: 'string' }, data: { type: 'string' } }],
     ['terminal_resize', { id: { type: 'string' }, cols: { type: 'integer' }, rows: { type: 'integer' } }],
@@ -443,6 +450,95 @@ async function removeProjectRemote(project) {
   delete map[root];
   await writeProjectRemotes(map);
   return { removed: true };
+}
+
+// ---------- 全局 SSH 配置缓存 ----------
+// Saved once, applied to any project. Entries from ~/.ssh/config are shown as
+// suggestions but are not written to the cache until the user saves them.
+async function readSshProfiles() {
+  try {
+    const value = JSON.parse(await readFile(sshProfilesFile, 'utf8'));
+    return Array.isArray(value?.profiles) ? value.profiles : [];
+  } catch {
+    return [];
+  }
+}
+
+let sshProfileWrites = Promise.resolve();
+function writeSshProfiles(profiles) {
+  const update = sshProfileWrites.then(async () => {
+    await mkdir(directory, { recursive: true });
+    const temporary = sshProfilesFile + '.' + randomUUID() + '.tmp';
+    try {
+      await writeFile(temporary, JSON.stringify({ profiles }, null, 2), 'utf8');
+      await rename(temporary, sshProfilesFile);
+    } finally {
+      await unlink(temporary).catch(() => {});
+    }
+  });
+  sshProfileWrites = update.catch(() => {});
+  return update;
+}
+
+function sshProfileKey(profile) {
+  return profile.kind === 'alias'
+    ? 'alias:' + profile.alias
+    : ['manual', profile.user || '', profile.host, profile.port || 22, profile.identityFile || ''].join(':');
+}
+
+async function listSshProfiles() {
+  const saved = (await readSshProfiles())
+    .map(profile => {
+      try {
+        return { ...normalizeSshProfile(profile), source: 'saved' };
+      } catch {
+        return null;
+      }
+    })
+    .filter(Boolean);
+  const known = new Set(saved.map(sshProfileKey));
+  let suggested = [];
+  try {
+    suggested = (await readSshConfigHosts()).filter(profile => !known.has(sshProfileKey(profile)));
+  } catch {
+    suggested = [];
+  }
+  return { profiles: [...saved, ...suggested] };
+}
+
+async function saveSshProfile(value) {
+  if (!value || typeof value !== 'object') throw new Error('SSH 配置无效。');
+  // The sidebar accepts a pasted ssh command; split it here so the browser and
+  // the stored profile agree on host/user/port.
+  let input = value;
+  if (typeof value.command === 'string' && value.command.trim()) {
+    input = { ...parseSshCommand(value.command), name: typeof value.name === 'string' ? value.name.trim() : '' };
+  }
+  if (typeof input.name !== 'string' || !input.name.trim()) {
+    const target = input.kind === 'alias'
+      ? input.alias
+      : (input.user ? input.user + '@' : '') + input.host + (input.port && input.port !== 22 ? ':' + input.port : '');
+    input = { ...input, name: String(target || 'SSH').slice(0, 64) };
+  }
+  const profile = normalizeSshProfile(input);
+  const profiles = (await readSshProfiles()).filter(item => item && typeof item === 'object');
+  const index = profiles.findIndex(item => item.id === profile.id || item.name === profile.name);
+  if (index >= 0) {
+    profile.id = typeof profiles[index].id === 'string' ? profiles[index].id : profile.id;
+    profiles[index] = profile;
+  } else {
+    profiles.push(profile);
+  }
+  await writeSshProfiles(profiles);
+  return { profile, ...(await listSshProfiles()) };
+}
+
+async function deleteSshProfile(id) {
+  if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id)) throw new Error('只能删除应用里保存的 SSH 配置。');
+  const profiles = (await readSshProfiles()).filter(item => item && typeof item === 'object');
+  const next = profiles.filter(item => item.id !== id);
+  if (next.length !== profiles.length) await writeSshProfiles(next);
+  return { deleted: next.length !== profiles.length, ...(await listSshProfiles()) };
 }
 
 // Extra system context for a new agent process/thread. The agent still runs on this
@@ -1036,6 +1132,135 @@ async function writeProjectFile({ project, path, text, hash, eol, bom, force, ro
   return { saved: true, path: target.name, size: buffer.length, hash: digest };
 }
 
+// ---------- 终端里打印的文件路径 ----------
+// The terminal decides what exists; the page only asks about a path the user
+// Ctrl+clicked. A path may sit anywhere on this machine or the bound remote,
+// not just inside the project, so these endpoints skip the project containment
+// check that read_project_file applies.
+const printedPathLine = /^(.*?)(?:\((\d+),(\d+)\)|:(\d+)(?::(\d+))?)$/;
+
+function parsePrintedPath(value) {
+  const raw = typeof value === 'string' ? value.trim().slice(0, 4096) : '';
+  const text = raw.replace(/^['"]|['"]$/g, '');
+  if (!text) throw new Error('没有可打开的文件路径。');
+  const match = printedPathLine.exec(text);
+  if (!match) return { path: text, line: 0, column: 0 };
+  return {
+    path: match[1],
+    line: Number(match[2] || match[4] || 0),
+    column: Number(match[3] || match[5] || 0),
+  };
+}
+
+async function resolveTerminalPath({ project, root: scope, cwd, text }) {
+  const projectRoot = await resolveProject(project);
+  const printed = parsePrintedPath(text);
+  const target = printed.path;
+  if (scope === 'remote') {
+    const remote = await requireProjectRemote(projectRoot);
+    const base = typeof cwd === 'string' && cwd.startsWith('/') ? cwd : remote.directory;
+    const candidates = [...new Set((target.startsWith('/')
+      ? [target]
+      : [posix.join(base, target), posix.join(remote.directory, target)]).map(item => posix.normalize(item)))];
+    const script = 'for f in ' + candidates.map(shellQuote).join(' ') + '; do\n' +
+      '  if [ -f "$f" ]; then printf "FOUND\\t%s\\n" "$f"; break; fi\n' +
+      'done\n';
+    const { stdout } = await runRemote(remote, script);
+    const found = stdout.toString('utf8').trim().replace(/^FOUND\t/, '');
+    if (!found) throw new Error('远程主机上找不到这个文件：' + target);
+    const rel = posix.relative(remote.directory, found);
+    const inProject = Boolean(rel) && !rel.startsWith('..') && !posix.isAbsolute(rel);
+    return { root: 'remote', absolute: found, inProject, path: inProject ? rel : found,
+      line: printed.line, column: printed.column };
+  }
+  const candidates = [];
+  if (isAbsolute(target)) {
+    candidates.push(resolve(target));
+  } else {
+    const base = typeof cwd === 'string' && isAbsolute(cwd) ? cwd : projectRoot;
+    candidates.push(resolve(base, target), resolve(projectRoot, target));
+  }
+  let found = null;
+  for (const candidate of [...new Set(candidates)]) {
+    const info = await stat(candidate).catch(() => null);
+    if (info?.isFile()) {
+      found = candidate;
+      break;
+    }
+  }
+  if (!found) throw new Error('找不到这个文件：' + target);
+  const rel = relative(projectRoot, found);
+  const inProject = Boolean(rel) && rel !== '..' && !rel.startsWith('..' + sep) && !isAbsolute(rel);
+  return { root: 'local', absolute: found, inProject,
+    path: inProject ? rel.split(sep).join('/') : found,
+    line: printed.line, column: printed.column };
+}
+
+async function readPathFile({ project, path, base64, media, root: scope }) {
+  const limit = media === true ? 20_000_000 : base64 === true ? 5_000_000 : 2_000_000;
+  const tooBig = '文件超过 ' + Math.round(limit / 1e6) + ' MB，暂不支持预览。';
+  let size;
+  let buffer;
+  if (scope === 'remote') {
+    const remote = await requireProjectRemote(project);
+    if (typeof path !== 'string' || !path.startsWith('/') || /[\0\r\n]/.test(path)) throw new Error('远程文件路径无效。');
+    try {
+      ({ size, buffer } = await readRemote(remote, path, limit));
+    } catch (error) {
+      if (error.code === 93) throw new Error(tooBig);
+      throw error;
+    }
+  } else {
+    if (typeof path !== 'string' || !isAbsolute(path) || /[\0\r\n]/.test(path)) throw new Error('文件路径无效。');
+    const info = await stat(path).catch(() => null);
+    if (!info) throw new Error('文件不存在。');
+    if (!info.isFile()) throw new Error('这不是普通文件。');
+    if (info.size > limit) throw new Error(tooBig);
+    size = info.size;
+    buffer = await readFile(path);
+  }
+  if (base64 === true || media === true) return { path, size, data: buffer.toString('base64'), external: true };
+  if (buffer.subarray(0, 8000).includes(0)) return { path, size, binary: true, external: true };
+  const { hash, bom, eol, body } = textDetails(buffer);
+  const text = body.toString('utf8');
+  const clipped = text.length > 400000;
+  return { path, size, text: clipped ? text.slice(0, 400000) : text, clipped,
+    editable: !clipped, hash, bom, eol, external: true, ...(scope === 'remote' ? { remote: true } : {}) };
+}
+
+async function writePathFile({ project, path, text, hash, eol, bom, force, root: scope }) {
+  const buffer = encodeEditedText(text, eol, bom);
+  if (buffer.length > 5_000_000) throw new Error('文件超过 5 MB，暂不支持保存。');
+  const forced = force === true;
+  if (!forced && typeof hash !== 'string') throw new Error('缺少文件校验值，请重新读取文件。');
+  const digest = createHash('sha256').update(buffer).digest('hex');
+  if (scope === 'remote') {
+    const remote = await requireProjectRemote(project);
+    if (typeof path !== 'string' || !path.startsWith('/') || /[\0\r\n]/.test(path)) throw new Error('远程文件路径无效。');
+    const current = await hashRemote(remote, path);
+    if (!current.exists) return { saved: false, missing: true };
+    if (!forced && current.hash !== hash) return { saved: false, conflict: true, hash: current.hash };
+    await writeRemote(remote, path, buffer);
+    return { saved: true, path, size: buffer.length, hash: digest, remote: true };
+  }
+  if (typeof path !== 'string' || !isAbsolute(path) || /[\0\r\n]/.test(path)) throw new Error('文件路径无效。');
+  const info = await stat(path).catch(() => null);
+  if (!info || !info.isFile()) throw new Error('文件不存在。');
+  const real = await realpath(path);
+  const current = await readFile(real);
+  if (!forced && createHash('sha256').update(current).digest('hex') !== hash) {
+    return { saved: false, conflict: true, hash: createHash('sha256').update(current).digest('hex') };
+  }
+  const temporary = join(dirname(real), '.' + basename(real) + '.' + randomUUID() + '.tmp');
+  try {
+    await writeFile(temporary, buffer, { mode: info.mode });
+    await rename(temporary, real);
+  } finally {
+    await unlink(temporary).catch(() => {});
+  }
+  return { saved: true, path, size: buffer.length, hash: digest };
+}
+
 // ---------- 文件树操作：新建、重命名、删除、在资源管理器中显示 ----------
 async function assertLocalParent(root, absolute) {
   const parent = dirname(absolute);
@@ -1574,6 +1799,18 @@ async function call(name, args) {
       return await removeProjectRemote(args.project);
     case 'test_project_remote':
       return await testRemote(args.remote);
+    case 'list_ssh_profiles':
+      return await listSshProfiles();
+    case 'save_ssh_profile':
+      return await saveSshProfile(args.profile);
+    case 'delete_ssh_profile':
+      return await deleteSshProfile(args.id);
+    case 'resolve_terminal_path':
+      return await resolveTerminalPath(args);
+    case 'read_path_file':
+      return await readPathFile(args);
+    case 'write_path_file':
+      return await writePathFile(args);
     case 'terminal_open': {
       const project = await resolveProject(args.project);
       const size = { cols: args.cols, rows: args.rows };
@@ -2020,9 +2257,9 @@ async function serveLocal() {
         });
         return response.end(body);
       }
-      if ((url.pathname === '/favicon.ico' || url.pathname === '/assets/claude-code.png') && request.method === 'GET') {
+      if ((url.pathname === '/favicon.ico' || url.pathname === '/assets/uni-agent.png') && request.method === 'GET') {
         const icon = url.pathname === '/favicon.ico';
-        const body = await readFile(new URL(icon ? './assets/claude-code.ico' : './assets/claude-code.png', import.meta.url)).catch(() => null);
+        const body = await readFile(new URL(icon ? './assets/uni-agent.ico' : './assets/uni-agent.png', import.meta.url)).catch(() => null);
         if (!body) return send(response, 404, { error: 'Not found.' });
         response.writeHead(200, {
           'content-type': icon ? 'image/x-icon' : 'image/png',
@@ -2058,7 +2295,7 @@ async function serveLocal() {
   server.on('error', error => {
     serviceLog(error.code === 'EADDRINUSE' ? `Port ${localPort} is already in use.` : error.stack || String(error)).finally(() => process.exit(1));
   });
-  server.listen(localPort, '127.0.0.1', () => void serviceLog('codex-cc listening on ' + localBase));
+  server.listen(localPort, '127.0.0.1', () => void serviceLog('uni-agent listening on ' + localBase));
 }
 
 const killAll = () => { for (const adapter of Object.values(agents)) adapter.disposeAll(); terminals.closeAll(); closeRemoteChannels(); };

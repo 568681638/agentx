@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 
 // A project binding stores one optional SSH remote beside its local directory.
@@ -41,6 +43,133 @@ export function normalizeRemote(value) {
 
 export function remoteTarget(remote) {
   return remote.kind === 'manual' ? (remote.user ? remote.user + '@' : '') + remote.host : remote.alias;
+}
+
+// A global SSH profile is a connection the user saved once and can apply to any
+// project binding. It reuses the binding validation but has no directory.
+export function normalizeSshProfile(value) {
+  if (!value || typeof value !== 'object') throw new Error('SSH 配置无效。');
+  const name = typeof value.name === 'string' ? value.name.trim() : '';
+  if (!name || name.length > 64 || /[\0\r\n]/.test(name)) throw new Error('请填写配置名称（不超过 64 个字符）。');
+  const { directory, ...connection } = normalizeRemote({ ...value, directory: '/' });
+  void directory;
+  const id = typeof value.id === 'string' && /^[a-f0-9-]{36}$/i.test(value.id) ? value.id : randomUUID();
+  return { id, name, ...connection };
+}
+
+function sshCommandTokens(text) {
+  const tokens = [];
+  const pattern = /"((?:[^"\\]|\\.)*)"|'([^']*)'|(\S+)/g;
+  for (const match of text.matchAll(pattern)) {
+    const value = match[1] !== undefined ? match[1].replace(/\\(["\\])/g, '$1') : match[2] !== undefined ? match[2] : match[3];
+    if (value) tokens.push(value);
+  }
+  return tokens;
+}
+
+// Accept a pasted command such as `ssh root@host -p 2222` so the user does not
+// have to split it into host/user/port fields by hand. Only connection fields
+// are extracted; options that change ssh behavior are ignored.
+export function parseSshCommand(value) {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text) throw new Error('请粘贴一条 SSH 命令。');
+  const tokens = sshCommandTokens(text);
+  if (!tokens.length) throw new Error('请粘贴一条 SSH 命令。');
+  if (tokens[0].toLowerCase() === 'ssh') tokens.shift();
+  if (!tokens.length) throw new Error('SSH 命令里缺少主机。');
+  let user = '';
+  let port = 22;
+  let identityFile = '';
+  let host = '';
+  const takesValue = new Set(['-b', '-c', '-D', '-E', '-e', '-F', '-I', '-J', '-L', '-m', '-O', '-o', '-Q', '-R', '-S', '-W', '-w']);
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token === '--') {
+      const rest = tokens.slice(index + 1).filter(item => !item.startsWith('-'));
+      if (rest.length !== 1) throw new Error('SSH 命令里只能包含一个主机。');
+      host = rest[0];
+      break;
+    }
+    if (token === '-p') {
+      port = Number(tokens[++index]);
+      continue;
+    }
+    if (token === '-l') {
+      user = tokens[++index] || '';
+      continue;
+    }
+    if (token === '-i') {
+      identityFile = tokens[++index] || '';
+      continue;
+    }
+    if (/^-p\d+$/.test(token)) { port = Number(token.slice(2)); continue; }
+    if (/^-l.+/.test(token)) { user = token.slice(2); continue; }
+    if (/^-i.+/.test(token)) { identityFile = token.slice(2); continue; }
+    if (takesValue.has(token)) { index++; continue; }
+    if (token.startsWith('-')) continue;
+    if (host) throw new Error('SSH 命令里只能包含一个主机。');
+    host = token;
+  }
+  if (!host) throw new Error('SSH 命令里缺少主机。');
+  const at = host.lastIndexOf('@');
+  if (at > 0) {
+    user = host.slice(0, at);
+    host = host.slice(at + 1);
+  }
+  if (identityFile.startsWith('~/')) identityFile = join(homedir(), identityFile.slice(2));
+  const result = { kind: 'manual', host };
+  if (user) result.user = user;
+  if (Number.isInteger(port) && port !== 22) result.port = port;
+  if (identityFile) result.identityFile = identityFile;
+  return result;
+}
+
+// Hosts already configured in ~/.ssh/config are offered as suggestions, so the
+// user never has to retype an alias that ssh already understands.
+export async function readSshConfigHosts() {
+  let text;
+  try {
+    text = await readFile(join(homedir(), '.ssh', 'config'), 'utf8');
+  } catch {
+    return [];
+  }
+  const blocks = [];
+  let current = null;
+  const finish = () => {
+    if (current?.names.length) blocks.push(current);
+    current = null;
+  };
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, '').trim();
+    if (!line) continue;
+    const match = /^([A-Za-z][A-Za-z0-9]*)(?:\s*=\s*|\s+)(.*)$/.exec(line);
+    if (!match) continue;
+    const key = match[1].toLowerCase();
+    const value = match[2].trim();
+    if (key === 'host') {
+      finish();
+      current = { names: value.split(/\s+/).filter(Boolean), values: {} };
+      continue;
+    }
+    if (current && !(key in current.values)) current.values[key] = value;
+  }
+  finish();
+  const seen = new Set();
+  const profiles = [];
+  for (const block of blocks) {
+    for (const name of block.names) {
+      if (!remoteAliasPattern.test(name) || seen.has(name)) continue;
+      seen.add(name);
+      const port = Number(block.values.port);
+      const hint = [
+        block.values.user ? block.values.user + '@' : '',
+        block.values.hostname || name,
+        Number.isInteger(port) && port > 0 && port !== 22 ? ':' + port : '',
+      ].join('');
+      profiles.push({ id: 'config:' + name, name, kind: 'alias', alias: name, hint, source: 'config' });
+    }
+  }
+  return profiles;
 }
 
 export function remoteLabel(remote) {

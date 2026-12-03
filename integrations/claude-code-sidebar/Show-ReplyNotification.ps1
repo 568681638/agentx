@@ -6,7 +6,7 @@ if (!(Test-Path -LiteralPath $registration)) {
     New-Item -Path $registration -Force | Out-Null
 }
 $appName = $env:CC_NOTIFICATION_APP_NAME
-if (!$appName) { $appName = 'codex-cc' }
+if (!$appName) { $appName = 'uni-agent' }
 if ((Get-ItemProperty -LiteralPath $registration).DisplayName -ne $appName) {
     New-ItemProperty -LiteralPath $registration -Name DisplayName -Value $appName -PropertyType String -Force | Out-Null
 }

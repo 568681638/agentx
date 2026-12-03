@@ -6,7 +6,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Web.Script.Serialization;
 
-// Double-click launcher for the frozen codex-cc package.
+// Double-click launcher for the frozen uni-agent package.
 // It reads desktop.json next to the exe, starts server.mjs --desktop with the packaged
 // environment, and shows the error stream in a message box if the service cannot start.
 internal static class Program
@@ -16,7 +16,7 @@ internal static class Program
 
     private static void Fail(string message)
     {
-        MessageBoxW(IntPtr.Zero, message, "codex-cc", 0x10);
+        MessageBoxW(IntPtr.Zero, message, "uni-agent", 0x10);
         Environment.Exit(1);
     }
 
@@ -114,14 +114,14 @@ internal static class Program
                 {
                     string detail = (errorText + "\n" + output).Trim();
                     if (detail.Length > 4000) detail = detail.Substring(detail.Length - 4000);
-                    Fail("codex-cc 启动失败。\n\n" + (detail.Length > 0 ? detail : "退出码 " + process.ExitCode));
+                    Fail("uni-agent 启动失败。\n\n" + (detail.Length > 0 ? detail : "退出码 " + process.ExitCode));
                     return;
                 }
             }
         }
         catch (Exception error)
         {
-            Fail("codex-cc 启动失败。\n\n" + error.Message);
+            Fail("uni-agent 启动失败。\n\n" + error.Message);
         }
     }
 }
