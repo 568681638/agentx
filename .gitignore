@@ -12,3 +12,4 @@ feishu-codex/*.tmp
 .env
 .env.*
 dist/
+.codex/

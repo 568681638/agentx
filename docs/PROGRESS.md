@@ -274,3 +274,8 @@
 - **剪贴板**：移除了 `copy` 事件监听和 `copyText()` 里的 `record_clipboard` 调用，只保留可信的 `cut` 事件。Ctrl+C、应用里的复制按钮、右键复制都不会再写入剪贴板历史；只有 Ctrl+X 剪切的内容会记录。空状态提示改为「还没有剪切记录」。升级前已存在的记录不主动删除，清空后即只剩剪切内容。
 - **默认权限**：Claude 适配器读取 `~/.claude/settings.json` 以及项目 `.claude/settings.json`、`settings.local.json` 的 `permissions.defaultMode`，按「用户 → 项目 → 本地」覆盖；`default` 映射为应用的「每次询问」。`list_agents` 返回 `defaults.mode`，新会话和切换 agent 时由服务端使用该默认值，页面也用同一个值初始化权限选择器；Codex 等没有暴露默认值的 agent 仍回退到「每次询问」。
 - 验证：无头页面默认权限显示「完全放行」，与 Claude 设置一致；在输入框里 Ctrl+C 后剪贴板记录数为 0，Ctrl+X 后为 1 且内容正确、输入框文本被剪走。临时服务上新会话不传 `mode` 时 `session.mode` 为 `bypassPermissions`。
+
+## 2026-12-04：消息链接右键复制
+
+- 右键消息里的 `http(s)` 链接时，消息菜单顶部新增「复制链接」和「打开链接」；复制走现有的 `copyText()`（不会写入只记录剪切的剪贴板历史），打开复用链接自己的点击逻辑（Codex 宿主走 `ui/open-link`，独立页面走浏览器新窗口）。
+- 验证：临时会话里渲染一段带 `https://example.com/path?x=1` 的回复，右键链接后菜单前两项为「复制链接」「打开链接」，后面仍是复制整条消息、多选等原有操作。

@@ -2858,11 +2858,18 @@
     ].filter(([value]) => value).map(([value, label]) => ({
       label, run: () => copyText(value).then(() => tell('已复制'), fail),
     }));
-    if (!copies.length && !actions.length) return;
+    const link = event.target.closest('a[href]');
+    const linkActions = link ? [
+      { label: '复制链接', run: () => copyText(link.href).then(() => tell('已复制链接'), fail) },
+      { label: '打开链接', run: () => link.click() },
+    ] : [];
+    if (!linkActions.length && !copies.length && !actions.length) return;
     event.preventDefault();
     const rect = event.target.getBoundingClientRect();
     const anchor = event.clientX || event.clientY ? { x: event.clientX, y: event.clientY } : { x: rect.left, y: rect.bottom };
-    openMenu(anchor, [...copies, ...(copies.length && actions.length ? ['-'] : []), ...actions]);
+    const items = [...linkActions, ...(linkActions.length && copies.length ? ['-'] : []), ...copies,
+      ...(copies.length && actions.length ? ['-'] : []), ...actions];
+    openMenu(anchor, items);
   }
 
   function updateMessageSelection() {
