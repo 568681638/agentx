@@ -3452,7 +3452,7 @@
   function updateControls() {
     const sendDisabled = busy || !connected || promptComposing || promptEndingComposition ||
       (!session && !current) || (!prompt.value.trim() && !images.length && !attachments.length);
-    const sendTitle = running ? (agentInfo($('agent').value).steer ? '发送消息并插入当前回复' : '发送消息并排队') : '发送消息';
+    const sendTitle = running ? (agentInfo($('agent').value).steer ? '发送消息并加入当前回复' : '发送消息并排队') : '发送消息';
     $('clipboard-open').disabled = !connected;
     sideView.clipboard.disabled = !connected;
     for (const send of [$('send'), sideView.send]) {
@@ -4078,6 +4078,7 @@
         Object.assign(completedSession, { agent, mode, model, effort, resolved });
       }
       session = completedSession;
+      renderQueue(opened.queued || []);
       if (opened.running && !failure) {
         void watch(id, opened.queued);
         return;
@@ -8653,12 +8654,15 @@
       }
       renderThumbs();
       if (queued && watchId === id) return;
-      session = (await call('read_session', { id })).session;
+      const opened = await call('read_session', { id });
+      session = opened.session;
       current = session.project;
-      void watch(id);
-      // A steered message is already part of the running session. Render it now
-      // instead of waiting for the next poll, which may be an in-flight older one.
-      render();
+      // A steered message waits in the CLI's own queue until the CLI consumes
+      // it. Show it in the queue panel now; it moves into the transcript when
+      // the CLI's replay event confirms that it was read.
+      renderQueue(opened.queued || []);
+      if (watchId === id) render();
+      else { void watch(id, opened.queued || []); render(); }
       await refresh();
     });
   };

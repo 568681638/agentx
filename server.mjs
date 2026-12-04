@@ -1574,7 +1574,7 @@ async function startRun(session, message, queue = [], version = 0) {
 }
 
 function queuedMessages(run) {
-  return (run?.queue || []).map(message => clip(message.text, 140) ||
+  return [...(run?.steered || []), ...(run?.queue || [])].map(message => clip(message.text, 140) ||
     [...(message.files || []).map(file => file.name), ...(message.images?.length ? [message.images.length + ' 张图片'] : [])].join('、'));
 }
 

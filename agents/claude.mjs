@@ -401,8 +401,17 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
       }
     } else if (event.type === 'user') {
       const content = Array.isArray(event.message?.content) ? event.message.content : [];
-      if (!run.checkpoint && event.isReplay === true && !event.parent_tool_use_id &&
-          typeof event.uuid === 'string' && !content.some(block => block.type === 'tool_result')) run.checkpoint = event.uuid;
+      if (event.isReplay === true && !event.parent_tool_use_id &&
+          !content.some(block => block.type === 'tool_result')) {
+        const text = replayText(event.message?.content);
+        const inputs = run.inputs || [];
+        let index = text ? inputs.findIndex(input => replayText(userContent(input.message)) === text) : 0;
+        if (index >= 0 && index < inputs.length) {
+          const [input] = inputs.splice(index, 1);
+          if (input.steered) consumeSteered(run, input.message, event);
+          else if (!run.checkpoint && typeof event.uuid === 'string') run.checkpoint = event.uuid;
+        }
+      }
       for (const block of content) {
         const tool = block.type === 'tool_result' && [...run.items, ...(run.archivedItems || [])].find(item => item.id === block.tool_use_id);
         if (!tool) continue;
@@ -565,6 +574,7 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
       proc.child.kill();
     }, turnLimitMs);
     const content = userContent(message);
+    noteInput(run, message, false);
     proc.child.stdin.write(JSON.stringify({ type: 'user', message: { role: 'user', content } }) + '\n', error => {
       if (error && !run.finishing) {
         run.spawnError = '无法向 Claude Code 发送消息。';
@@ -592,6 +602,35 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
     run.streaming.clear();
   }
 
+  // The CLI echoes each stdin message when it reads it. Compare the text so an
+  // unrelated replay can never consume a queued message out of order.
+  function replayText(value) {
+    if (typeof value === 'string') return value;
+    if (Array.isArray(value)) return value.filter(block => block.type === 'text').map(block => block.text ?? '').join('\n');
+    return '';
+  }
+
+  // Every user message written to this run's stdin is replayed by the CLI when it
+  // actually reads it. Keep the write order so a queued steer can be matched even
+  // when the replay carries no text.
+  function noteInput(run, message, steered) {
+    (run.inputs ??= []).push({ message, steered });
+    if (steered) (run.steered ??= []).push(message);
+  }
+
+  // A steered message is only inserted into the transcript when the CLI consumes
+  // it. Everything produced up to that point belongs above the new user message.
+  function consumeSteered(run, message, event) {
+    const index = (run.steered || []).indexOf(message);
+    if (index >= 0) run.steered.splice(index, 1);
+    splitPartialAnswer(run);
+    // The continuation belongs to the steered user message's checkpoint.
+    if (typeof event.uuid === 'string') run.checkpoint = event.uuid;
+    run.session.messages.push(message);
+    run.session.updated = Date.now();
+    run.turn = run.session.messages.length - 1;
+  }
+
   async function sendInput(run, message) {
     const proc = run.proc;
     if (!proc || run.done || run.finishing) return false;
@@ -600,10 +639,9 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
         error => resolve(!error));
     });
     if (!sent) return false;
-    splitPartialAnswer(run);
-    run.session.messages.push(message);
-    run.session.updated = Date.now();
-    run.turn = run.session.messages.length - 1;
+    // The CLI may keep it queued for a while; show it in the queue until the
+    // replay event confirms that it was consumed.
+    noteInput(run, message, true);
     return true;
   }
 
