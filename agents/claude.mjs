@@ -336,6 +336,28 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
     return true;
   }
 
+  // A steered message archives what was already produced. The CLI may resend
+  // that whole assistant block after the turn; only keep the part produced
+  // after the new user message.
+  function withoutArchived(run, type, value) {
+    const archived = (run.archivedItems || []).filter(item => item.type === type && typeof item.text === 'string' && item.text);
+    if (!archived.length || typeof value !== 'string') return value;
+    const text = value.trim();
+    const joined = archived.map(item => item.text).join('').trim();
+    if (joined && text.startsWith(joined)) return text.slice(joined.length).trimStart();
+    // Streaming can leave the last archived chunk slightly ahead or behind the
+    // CLI's replay. Remove the longest suffix/prefix overlap as well.
+    const limit = Math.min(joined.length, text.length);
+    for (let size = limit; size >= 8; size--) {
+      if (joined.slice(-size) === text.slice(0, size)) return text.slice(size).trimStart();
+    }
+    let prefix = '';
+    for (const item of archived) {
+      if (text.startsWith(item.text) && item.text.length > prefix.length) prefix = item.text;
+    }
+    return prefix ? text.slice(prefix.length).trimStart() : value;
+  }
+
   // 把 CLI 的 stream-json 事件整理成页面可直接渲染的条目。
   function ingest(proc, event) {
     const run = proc.run;
@@ -359,7 +381,7 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
       if (usage && !event.parent_tool_use_id) run.context = (usage.input_tokens || 0) + (usage.cache_creation_input_tokens || 0) + (usage.cache_read_input_tokens || 0);
       for (const block of event.message?.content || []) {
         if (block.type === 'text' || (block.type === 'thinking' && !event.parent_tool_use_id)) {
-          const value = visibleContent(block.type, block);
+          const value = withoutArchived(run, block.type, visibleContent(block.type, block));
           const streamed = !event.parent_tool_use_id && [...run.streaming].find(([, item]) => item.type === block.type);
           if (streamed) {
             const [index, item] = streamed;
@@ -369,6 +391,7 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
             run.items.push({ type: block.type, text: value, ...(block.type === 'thinking' ? { id: randomUUID() } : {}) });
           }
         } else if (block.type === 'tool_use') {
+          if ((run.archivedItems || []).some(item => item.id === block.id)) continue;
           if (!event.parent_tool_use_id && fileEditTools.has(block.name)) {
             const path = block.input?.file_path ?? block.input?.notebook_path;
             if (typeof path === 'string' && path) run.editPaths.set(block.id, path);
