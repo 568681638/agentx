@@ -144,6 +144,7 @@ const tools = [
     ['remove_project', { project: { type: 'string' } }],
     ['pick_folder', {}],
     ['open_folder', { project: { type: 'string' } }],
+    ['open_external', { url: { type: 'string' } }],
     ['rename_project', { project: { type: 'string' }, name: { type: 'string' } }],
     ['poll_events', { id: { type: 'string' }, version: { type: 'number' }, turn: { type: 'integer' } }],
     ['stop_message', { id: { type: 'string' } }],
@@ -1724,7 +1725,7 @@ async function readInterface(displayedRevision) {
   const source = await readFile(new URL('./chat.html', import.meta.url), 'utf8');
   const revision = createHash('sha256').update(source).digest('hex');
   if (revision === displayedRevision) return { revision };
-  const api = JSON.stringify({ base: localBase, token: (await localConfig()).token }).replace(/"/g, '&quot;');
+  const api = JSON.stringify({ base: localBase, token: (await localConfig()).token, desktop: Boolean(desktopLauncherPath()) }).replace(/"/g, '&quot;');
   return { revision, html: source.replace('__CC_INTERFACE_REVISION__', revision).replace('__CC_LOCAL_API__', () => api) };
 }
 
@@ -1997,6 +1998,13 @@ async function call(name, args) {
     case 'open_folder':
       openWithSystem(await resolveProject(args.project));
       return {};
+    case 'open_external': {
+      let url;
+      try { url = new URL(typeof args.url === 'string' ? args.url.trim() : ''); } catch { throw new Error('无效的链接。'); }
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('只支持 http/https 链接。');
+      openWithSystem(url.href);
+      return { opened: true };
+    }
     case 'rename_project': {
       const project = await resolveProject(args.project);
       const names = await readNames();

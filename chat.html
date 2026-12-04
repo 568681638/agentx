@@ -1341,6 +1341,7 @@
       return typeof value?.base === 'string' && typeof value.token === 'string' ? value : null;
     } catch { return null; }
   })();
+  const desktopApp = Boolean(localApi?.desktop);
   let directApi = null;
 
   async function directCall(name, args, timeout) {
@@ -1381,8 +1382,19 @@
     return Boolean(directApi);
   }
 
+  // External links belong in the user's normal browser. The packaged app runs
+  // Edge with its own profile, so window.open would open a clean, unauthenticated
+  // browser; ask the service to hand the URL to the system default browser.
+  async function openExternal(url) {
+    if (desktopApp) return void await call('open_external', { url });
+    if (!supportsOpenLinks) return void window.open(url, '_blank', 'noopener');
+    const result = await request('ui/open-link', { url }, 8000);
+    if (result?.isError) throw new Error('Codex 没有打开此链接。');
+  }
+
   function openInBrowser() {
     const url = localApi.base + '/' + (session ? '?session=' + session.id : '');
+    if (desktopApp) return void call('open_external', { url }).catch(fail);
     if (!supportsOpenLinks) return void window.open(url, '_blank', 'noopener');
     void request('ui/open-link', { url }, 8000).then(result => {
       if (result?.isError) fail(new Error('Codex 没有打开浏览器。'));
@@ -2276,16 +2288,25 @@
       textContent: text, href: url.href, target: '_blank', rel: 'noopener noreferrer', title: href,
     });
     link.onclick = event => {
-      if (!supportsOpenLinks || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (!desktopApp && !supportsOpenLinks) return;
       event.preventDefault();
-      void request('ui/open-link', { url: url.href }, 8000).then(result => {
-        if (result?.isError) fail(new Error('Codex 没有打开此链接。可右键复制链接地址。'));
-      }).catch(fail);
+      void openExternal(url.href).catch(fail);
     };
     return link;
   }
 
   const markdownLink = /^\[([^\]\n]+)\]\((?:<(https?:\/\/[^<>\n]+)>|(https?:\/\/(?:[^\s()<>]|\([^()\n]*\))+))(?:[ \t]+"[^"\n]*")?\)$/i;
+
+  // File previews render their own links; route those through the same external
+  // opener so they also land in the user's normal browser profile.
+  if (desktopApp) document.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!link || !/^https?:/i.test(link.href)) return;
+    event.preventDefault();
+    void openExternal(link.href).catch(fail);
+  });
 
   function splitBareUrl(text) {
     let href = text.replace(/[.,;:!?，。；：！？、]+$/u, '');

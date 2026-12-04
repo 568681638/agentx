@@ -279,3 +279,9 @@
 
 - 右键消息里的 `http(s)` 链接时，消息菜单顶部新增「复制链接」和「打开链接」；复制走现有的 `copyText()`（不会写入只记录剪切的剪贴板历史），打开复用链接自己的点击逻辑（Codex 宿主走 `ui/open-link`，独立页面走浏览器新窗口）。
 - 验证：临时会话里渲染一段带 `https://example.com/path?x=1` 的回复，右键链接后菜单前两项为「复制链接」「打开链接」，后面仍是复制整条消息、多选等原有操作。
+
+## 2026-12-04：外部链接改用系统默认浏览器
+
+- 桌面版用 Edge 的独立 `--user-data-dir` 打开无边框窗口，页面里的 `target=_blank` 也会留在这个专用配置里，所以之前点链接会打开一个没有登录态的新浏览器。
+- 服务端新增 `open_external` 工具，只接受 http/https，用 `openWithSystem` 交给系统默认浏览器；页面 API 配置增加 `desktop` 标记，桌面版的外部链接改走这个工具，Codex 宿主仍走 `ui/open-link`。文件预览里的链接和「在浏览器中打开」也走同一逻辑。
+- 验证：临时页面里 `desktop=true`；点击消息链接时 `window.open` 没有被调用，拦截到发往服务的 `open_external` 请求，参数为原始 `https://example.com/path?x=1`。这样会打开用户平时用的浏览器配置，而不是应用的 `desktop-profile`。
