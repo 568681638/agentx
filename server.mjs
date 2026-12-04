@@ -700,6 +700,35 @@ async function openDesktopWindow(target) {
   child.unref();
 }
 
+// ShellExecute can land in a different Edge profile than the one the user is
+// signed into. When Edge is the default browser, open the URL explicitly in
+// Edge's last-used profile (for example "Profile 2"); otherwise use the normal
+// system handler.
+async function openInUserBrowser(url) {
+  if (process.platform === 'win32') {
+    let progId = '';
+    try {
+      const { stdout } = await exec('reg.exe', ['query', 'HKCU\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice', '/v', 'ProgId']);
+      progId = /MSEdgeHTM/i.test(stdout) ? 'edge' : '';
+    } catch {}
+    if (progId) {
+      const edge = await edgeExecutable();
+      let profile = '';
+      try {
+        const state = JSON.parse(await readFile(join(process.env.LOCALAPPDATA || '', 'Microsoft', 'Edge', 'User Data', 'Local State'), 'utf8'));
+        if (typeof state?.profile?.last_used === 'string') profile = state.profile.last_used;
+      } catch {}
+      if (edge && profile) {
+        const child = spawn(edge, ['--profile-directory=' + profile, url], { detached: true, stdio: 'ignore', windowsHide: false });
+        child.on('error', () => openWithSystem(url));
+        child.unref();
+        return;
+      }
+    }
+  }
+  openWithSystem(url);
+}
+
 async function resolveProject(value) {
   const project = typeof value === 'string' ? value.trim() : '';
   if (!isAbsolute(project) || project.startsWith('\\\\')) throw new Error('请输入本机项目的绝对路径。');
@@ -2002,7 +2031,7 @@ async function call(name, args) {
       let url;
       try { url = new URL(typeof args.url === 'string' ? args.url.trim() : ''); } catch { throw new Error('无效的链接。'); }
       if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('只支持 http/https 链接。');
-      openWithSystem(url.href);
+      await openInUserBrowser(url.href);
       return { opened: true };
     }
     case 'rename_project': {

@@ -285,3 +285,5 @@
 - 桌面版用 Edge 的独立 `--user-data-dir` 打开无边框窗口，页面里的 `target=_blank` 也会留在这个专用配置里，所以之前点链接会打开一个没有登录态的新浏览器。
 - 服务端新增 `open_external` 工具，只接受 http/https，用 `openWithSystem` 交给系统默认浏览器；页面 API 配置增加 `desktop` 标记，桌面版的外部链接改走这个工具，Codex 宿主仍走 `ui/open-link`。文件预览里的链接和「在浏览器中打开」也走同一逻辑。
 - 验证：临时页面里 `desktop=true`；点击消息链接时 `window.open` 没有被调用，拦截到发往服务的 `open_external` 请求，参数为原始 `https://example.com/path?x=1`。这样会打开用户平时用的浏览器配置，而不是应用的 `desktop-profile`。
+
+- 进一步修正：Windows 的 ShellExecute 不一定落在用户常用的 Edge 配置上。`open_external` 现在先检查默认浏览器是否为 Edge；是则读取 `User Data/Local State` 的 `profile.last_used`（用户这里是 `Profile 2`，带 `568681638@qq.com` 账号），用 `msedge --profile-directory=<profile> <url>` 显式打开。实测链接打开在「用户配置 2」窗口；其他默认浏览器继续走系统处理。
