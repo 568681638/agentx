@@ -381,7 +381,7 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
       if (!run.checkpoint && event.isReplay === true && !event.parent_tool_use_id &&
           typeof event.uuid === 'string' && !content.some(block => block.type === 'tool_result')) run.checkpoint = event.uuid;
       for (const block of content) {
-        const tool = block.type === 'tool_result' && run.items.find(item => item.id === block.tool_use_id);
+        const tool = block.type === 'tool_result' && [...run.items, ...(run.archivedItems || [])].find(item => item.id === block.tool_use_id);
         if (!tool) continue;
         const parts = Array.isArray(block.content) ? block.content.filter(part => part.type === 'text').map(part => part.text ?? '').join('\n') : block.content;
         tool.result = clip(parts ?? '', 20000);
@@ -552,8 +552,23 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
     });
   }
 
-  // Claude Code accepts another user message while a turn is active and decides
-  // when to fold it in. Forward it instead of waiting for the whole turn to end.
+  // When a message arrives mid-answer, keep the part already produced above it and
+  // start a fresh live block below, matching the terminal: user, partial reply,
+  // new user message, continuation.
+  function splitPartialAnswer(run) {
+    const items = run.items.filter(item => item.type === 'tool' || (typeof item.text === 'string' && item.text.trim()));
+    if (!items.length) return;
+    const text = items.filter(item => item.type === 'text').map(item => item.text).join('\n\n').trim();
+    const message = { role: 'assistant', agent: 'claude',
+      ...(run.model || run.session.resolved ? { model: run.model || run.session.resolved } : {}),
+      text, items, partial: true };
+    if (run.checkpoint) message.checkpoint = run.checkpoint;
+    run.session.messages.push(message);
+    run.archivedItems = [...(run.archivedItems || []), ...items];
+    run.items = [];
+    run.streaming.clear();
+  }
+
   async function sendInput(run, message) {
     const proc = run.proc;
     if (!proc || run.done || run.finishing) return false;
@@ -562,6 +577,7 @@ export function createClaudeAgent({ uploads, bump, finishRun, saveToolImages, in
         error => resolve(!error));
     });
     if (!sent) return false;
+    splitPartialAnswer(run);
     run.session.messages.push(message);
     run.session.updated = Date.now();
     run.turn = run.session.messages.length - 1;
