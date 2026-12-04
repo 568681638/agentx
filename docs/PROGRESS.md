@@ -287,3 +287,9 @@
 - 验证：临时页面里 `desktop=true`；点击消息链接时 `window.open` 没有被调用，拦截到发往服务的 `open_external` 请求，参数为原始 `https://example.com/path?x=1`。这样会打开用户平时用的浏览器配置，而不是应用的 `desktop-profile`。
 
 - 进一步修正：Windows 的 ShellExecute 不一定落在用户常用的 Edge 配置上。`open_external` 现在先检查默认浏览器是否为 Edge；是则读取 `User Data/Local State` 的 `profile.last_used`（用户这里是 `Profile 2`，带 `568681638@qq.com` 账号），用 `msedge --profile-directory=<profile> <url>` 显式打开。实测链接打开在「用户配置 2」窗口；其他默认浏览器继续走系统处理。
+
+## 2026-12-04：修复回复中插入的消息短暂消失
+
+- 回复进行中把新消息透传给 CLI 后，服务端已经把它追加进会话，但页面在 `send_message` 返回后只更新了内存里的 session，没有立即重绘；如果此时正好有一个旧的 `poll_events` 响应到达，它会把 `session.messages` 覆盖回旧快照，看起来就是刚发的消息消失了。
+- 现在发送成功后立即 `render()`；`watch` 只接受 `turn` 不小于当前进度的 `messages` 快照，落后的在途响应不会再覆盖新消息。服务端和 CLI 的数据一直是完整的。
+- 验证：无头页面发第一条 `sleep 8` 后 1.5 秒发第二条，t+1 就能看到两条用户消息，第一条完成后第二条自动回复 `second`，两条用户消息全程都在。

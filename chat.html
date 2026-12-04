@@ -4036,11 +4036,12 @@
           liveContext = result.context ?? (result.turn === turn ? liveContext : 0);
           version = result.version;
         }
-        if (result.messages) {
+        const nextTurn = Number.isInteger(result.turn) ? result.turn : turn;
+        if (result.messages && nextTurn >= turn) {
           const list = $('messages');
           const keepScroll = list.scrollHeight - list.scrollTop - list.clientHeight >= 80;
           session = { ...session, messages: result.messages };
-          turn = result.turn;
+          turn = nextTurn;
           render({ keepScroll });
         } else renderLive();
         updateControls();
@@ -8655,6 +8656,9 @@
       session = (await call('read_session', { id })).session;
       current = session.project;
       void watch(id);
+      // A steered message is already part of the running session. Render it now
+      // instead of waiting for the next poll, which may be an in-flight older one.
+      render();
       await refresh();
     });
   };
