@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>agentx</title>
+<style>
+  :root { color-scheme: light dark; --bg: #ffffff; --fg: #1f2328; --muted: #6e7781; --err: #cf222e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1e1e1e; --fg: #e6edf3; --muted: #8b949e; --err: #ff7b72; } }
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; align-items: center; justify-content: center; background: var(--bg); color: var(--fg);
+         font: 14px/1.6 system-ui, "Segoe UI", sans-serif; }
+  main { max-width: 560px; padding: 24px; text-align: center; }
+  #status { color: var(--muted); }
+  #status.error { color: var(--err); white-space: pre-wrap; text-align: left; }
+</style>
+</head>
+<body>
+<main><div id="status">正在启动本机服务…</div></main>
+<script>
+  window.showError = function (message) {
+    var el = document.getElementById('status');
+    el.className = 'error';
+    el.textContent = '启动失败\n\n' + message;
+  };
+</script>
+</body>
+</html>

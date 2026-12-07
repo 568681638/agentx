@@ -9,6 +9,8 @@
 <link rel="stylesheet" href="/vendor/codemirror/codemirror.min.css">
 <link rel="stylesheet" href="/vendor/xterm/xterm.css">
 <script src="/vendor/xterm/xterm.js"></script>
+<script src="/app/js/file-icons.js"></script>
+<script src="/app/js/outline.js"></script>
 <script src="/vendor/xterm/addon-fit.js"></script>
 <script src="/vendor/codemirror/codemirror.min.js"></script>
 <script src="/vendor/codemirror/mode/clike/clike.min.js"></script>
@@ -63,7 +65,51 @@
   .activity .ico { width:17px; height:17px; }
   .activity:hover { color:var(--ink); background:var(--hover); }
   .activity[aria-pressed=true] { color:var(--ink); background:var(--soft); box-shadow:inset 2px 0 0 var(--accent); }
+  #activity-settings { margin-top:auto; }
   #directory-content, #ssh-panel { display:flex; flex-direction:column; min-width:0; min-height:0; padding:14px 8px 10px; }
+  /* Settings: a page with a category rail, search and per-section saving. */
+  .settings-dialog { width:min(860px, calc(100vw - 32px)); height:min(640px, calc(100vh - 48px)); padding:0;
+    border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+  .settings-dialog::backdrop { background:rgba(0,0,0,.35); }
+  .settings-head { display:flex; align-items:center; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); }
+  .settings-head strong { flex:none; font-size:14px; }
+  .settings-head input { flex:1; min-width:0; max-width:420px; margin-inline-start:auto; padding:5px 9px;
+    border:1px solid var(--line); border-radius:6px; background:var(--base); color:var(--ink); font-size:12.5px; }
+  .settings-head button { flex:none; width:26px; height:26px; border:0; border-radius:5px; background:transparent; color:var(--muted); }
+  .settings-head button:hover { color:var(--ink); background:var(--hover); }
+  .settings-body { display:flex; height:calc(100% - 47px); min-height:0; }
+  .settings-nav { flex:none; width:150px; display:flex; flex-direction:column; gap:2px; padding:10px 8px;
+    border-inline-end:1px solid var(--line); overflow:auto; }
+  .settings-nav button { padding:6px 9px; border:0; border-radius:6px; background:transparent; color:var(--muted);
+    text-align:start; font-size:12.5px; }
+  .settings-nav button:hover { color:var(--ink); background:var(--hover); }
+  .settings-nav button[aria-current=true] { color:var(--ink); background:var(--soft); }
+  .settings-nav-foot { margin-top:auto; padding-top:8px; border-top:1px solid var(--line); }
+  .settings-nav-foot button { width:100%; color:var(--accent); }
+  .settings-main { flex:1; min-width:0; overflow:auto; padding:14px 18px 28px; scroll-behavior:smooth; }
+  .settings-section { margin-bottom:22px; scroll-margin-top:8px; }
+  .settings-section h3 { margin:0 0 4px; font-size:13px; }
+  .settings-row { display:flex; align-items:center; justify-content:space-between; gap:16px; padding:9px 0;
+    border-bottom:1px solid var(--line); }
+  .settings-label { min-width:0; }
+  .settings-label span { display:block; font-size:13px; }
+  .settings-label small { display:block; margin-top:2px; color:var(--muted); font-size:11.5px; line-height:1.45; }
+  .settings-row input[type=checkbox] { flex:none; width:16px; height:16px; }
+  .settings-row select, .settings-row input[type=number] { flex:none; padding:4px 8px; border:1px solid var(--line);
+    border-radius:6px; background:var(--base); color:var(--ink); font:inherit; }
+  .settings-row input[type=number] { width:90px; }
+  .settings-row > button { flex:none; padding:4px 10px; border:1px solid var(--line); border-radius:6px; font-size:12px; }
+  .settings-path { display:flex; align-items:center; gap:6px; flex:1; min-width:0; justify-content:flex-end; }
+  .settings-path code { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    padding:2px 6px; border-radius:4px; background:var(--soft); font-size:11px; }
+  .settings-path button { flex:none; padding:2px 7px; border:1px solid var(--line); border-radius:4px; font-size:11.5px; }
+  .settings-footer { display:flex; align-items:center; justify-content:flex-end; gap:8px; padding-top:10px; }
+  .settings-footer button { padding:4px 10px; border:1px solid var(--line); border-radius:6px; font-size:12px; }
+  .settings-footer button[data-save] { border-color:var(--accent); color:var(--accent); }
+  .settings-state { flex:1; color:var(--muted); font-size:11.5px; }
+  .settings-state[data-error=true] { color:var(--accent); }
+  .settings-section[hidden], .settings-row[hidden] { display:none; }
+
   body[data-directory-collapsed] :is(#directory-content, #ssh-panel) { display:none; }
   #ssh-panel { flex:1; gap:8px; overflow:auto; }
   .side-head { display:flex; align-items:center; gap:6px; padding:0 2px; }
@@ -71,11 +117,38 @@
   .side-head button { display:grid; place-items:center; width:24px; height:24px; padding:0; color:var(--muted); }
   .side-head button:hover { color:var(--ink); background:var(--hover); }
   .side-hint { margin:0; color:var(--muted); font-size:11.5px; line-height:1.5; }
+  .ssh-card { display:flex; flex-direction:column; gap:5px; padding:8px; margin-bottom:6px;
+    border:1px solid var(--line); border-radius:8px; background:var(--base); }
+  .ssh-card[hidden] { display:none; }
+  .ssh-card-head { display:flex; align-items:center; justify-content:space-between; font-size:12px; color:var(--muted); }
+  .ssh-card-head button { width:22px; height:22px; border:0; border-radius:4px; background:transparent; color:var(--muted); }
+  .ssh-card-head button:hover { color:var(--ink); background:var(--hover); }
+  .ssh-item { align-items:center; }
+  .ssh-item-main { display:flex; align-items:center; gap:7px; flex:1; min-width:0; padding:2px;
+    border:0; background:transparent; text-align:start; border-radius:6px; }
+  .ssh-item-main:hover { background:var(--hover); }
+  .ssh-item-icon { flex:none; display:inline-flex; color:var(--muted); }
+  .ssh-item-icon .ico { width:15px; height:15px; }
+  .ssh-item-text { min-width:0; display:block; }
+  .ssh-item-actions { opacity:0; transition:opacity .12s; }
+  .ssh-item:hover .ssh-item-actions, .ssh-item:focus-within .ssh-item-actions { opacity:1; }
+  .ssh-empty { padding:10px 4px; color:var(--muted); font-size:12px; }
+  .ssh-empty p { margin:0 0 8px; }
+  .ssh-empty button { padding:4px 10px; border:1px solid var(--line); border-radius:6px; font-size:12px; color:var(--ink); }
+  .ssh-empty button:hover { border-color:var(--accent); }
   #ssh-form { display:flex; flex-direction:column; gap:5px; padding-inline:0; }
   #ssh-form input { min-width:0; padding:5px 7px; border:1px solid var(--line); border-radius:6px; background:var(--base); font-size:12px; }
   #ssh-form input:focus-visible { outline:2px solid var(--accent); outline-offset:-1px; }
   #ssh-form button { align-self:flex-end; padding:4px 10px; border:1px solid var(--line); border-radius:6px; font-size:12px; }
   #ssh-form button:hover:enabled { border-color:var(--accent); }
+  #ssh-form .ssh-pair { display:flex; gap:5px; }
+  #ssh-form .ssh-pair input { flex:1; min-width:0; }
+  #ssh-form .ssh-mini { align-self:auto; flex:none; padding:5px 8px; }
+  #ssh-form .ssh-actions { display:flex; justify-content:flex-end; gap:6px; }
+  .mono { font-family: ui-monospace, Consolas, monospace; font-size:11px; overflow-wrap:anywhere; }
+  .remote-field .remote-with-button { display:flex; gap:6px; flex:1; min-width:0; width:auto; }
+  .remote-field .remote-with-button input { flex:1; min-width:0; }
+  .remote-field .remote-with-button button { flex:none; padding:4px 8px; border:1px solid var(--line); border-radius:4px; font-size:12px; }
   #ssh-feedback { min-height:1.2em; color:var(--muted); font-size:11.5px; overflow-wrap:anywhere; }
   #ssh-feedback[data-error=true] { color:var(--accent); }
   .ssh-list { display:flex; flex-direction:column; gap:4px; }
@@ -216,6 +289,8 @@
   #gitFiles button { display:flex; width:100%; align-items:flex-start; gap:8px; text-align:start; margin-bottom:3px; border:0; overflow-wrap:anywhere; }
   #gitFiles button:hover, #gitFiles button[aria-pressed=true] { background:var(--hover); }
   #gitFiles small { flex:none; font-family:monospace; white-space:pre; }
+  #gitFiles .file-ico { flex:none; width:13px; height:13px; margin-top:2px; }
+  #gitFiles .git-name { min-width:0; overflow-wrap:anywhere; }
   #gitDiff { padding:10px 14px; overflow-wrap:anywhere; }
   #gitDiff h3 { margin:4px 0; font-size:13px; }
   #gitDiff pre span { display:block; }
@@ -359,11 +434,9 @@
   #status[data-error=true] { color:var(--accent); }
   /* Operational messages are transients, not a permanent banner above the composer. */
   #toasts { position:fixed; z-index:60; right:16px; bottom:16px; display:flex; flex-direction:column; gap:8px; width:min(360px,calc(100vw - 32px)); pointer-events:none; }
-  .toast { pointer-events:auto; display:flex; align-items:flex-start; gap:8px; padding:8px 8px 8px 11px; border:1px solid var(--line); border-radius:9px; background:var(--base); color:var(--ink); box-shadow:0 8px 24px rgba(0,0,0,.18); font-size:12.5px; line-height:1.45; }
+  .toast { pointer-events:auto; display:flex; align-items:flex-start; gap:8px; padding:8px 11px; border:1px solid var(--line); border-radius:9px; background:var(--base); color:var(--ink); box-shadow:0 8px 24px rgba(0,0,0,.18); font-size:12.5px; line-height:1.45; }
   .toast[data-error=true] { border-color:var(--accent); }
   .toast .toast-text { flex:1; min-width:0; overflow-wrap:anywhere; }
-  .toast .toast-close { display:grid; place-items:center; flex:none; width:20px; height:20px; padding:0; border-radius:4px; color:var(--muted); }
-  .toast .toast-close:hover { color:var(--ink); background:var(--hover); }
   .toast.leaving { opacity:0; transform:translateY(4px); transition:opacity .12s, transform .12s; }
   .composer { position:relative; background:var(--panel); border:1px solid var(--line); border-radius:14px; padding:8px; }
   .composer:focus-within, .composer[data-drop=true] { border-color:var(--accent); }
@@ -586,6 +659,52 @@
   .file-meta button[aria-pressed=true] { color:var(--accent); background:color-mix(in srgb, var(--accent) 10%, transparent); }
   .file-meta button[aria-pressed=true]:hover:enabled { color:var(--accent); background:color-mix(in srgb, var(--accent) 16%, transparent); }
   .file-meta button:disabled { opacity:.45; }
+  /* VS Code style breadcrumb: clickable segments separated by ›. */
+  .file-meta .path .crumb { flex:none; display:inline-flex; align-items:center; gap:4px; max-width:26ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+    padding:1px 4px; border:0; border-radius:4px; background:transparent; color:var(--muted); font-size:12px; }
+  .file-meta .path .crumb .seti-ico { width:13px; height:13px; font-size:13px; }
+  .file-meta .path .crumb:hover { color:var(--ink); background:var(--hover); }
+  .file-meta .path .crumb-file { color:var(--ink); font-weight:600; }
+  .file-meta .path .crumb-symbol { color:var(--muted); max-width:22ch; }
+  .file-meta .path .sep { opacity:.55; }
+  /* Rich previews: sandboxed page, Mermaid diagram and CSV table. */
+  #file-preview[data-html=true] { display:flex; flex-direction:column; overflow:hidden; padding-bottom:0; }
+  .file-frame { flex:1; min-height:0; width:100%; border:1px solid var(--line); border-radius:8px; margin:8px; background:#fff; }
+  .file-mermaid { flex:1; min-height:0; overflow:auto; display:flex; align-items:center; justify-content:center; padding:16px; }
+  .file-mermaid-svg { max-width:100%; }
+  .file-mermaid-svg svg { max-width:100%; height:auto; }
+  .file-mermaid-note { color:var(--muted); font-size:12.5px; }
+  .file-table-wrap { padding:8px 12px 24px; overflow:auto; min-height:0; }
+  .file-table { border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums; }
+  .file-table th, .file-table td { border:1px solid var(--line); padding:3px 8px; text-align:start; white-space:pre;
+    max-width:420px; overflow:hidden; text-overflow:ellipsis; }
+  .file-table th { position:sticky; top:0; background:var(--soft); font-weight:600; }
+  .file-table tbody tr:nth-child(even) { background:light-dark(rgb(0 0 0 / .025), rgb(255 255 255 / .03)); }
+  /* Indentation guides and the current-row dot, matching VS Code's breadcrumb dropdown. */
+  .symbol-row .sym-guide { flex:none; width:12px; height:16px; border-inline-start:1px solid var(--line); margin-inline-start:2px; }
+  #menu button[aria-current=true] { background:light-dark(rgb(47 111 191 / .14), rgb(127 179 240 / .22)); }
+  /* Collapsible symbol tree in the File view (VS Code Outline behaviour). */
+  .symbol-pop { position:fixed; z-index:70; width:min(340px, calc(100vw - 16px)); max-height:min(60vh, 520px);
+    display:flex; flex-direction:column; overflow:hidden; border:1px solid var(--line); border-radius:9px;
+    background:var(--base); box-shadow:0 12px 32px rgba(0,0,0,.22); }
+  .symbol-head { flex:none; padding:6px 10px; border-bottom:1px solid var(--line); color:var(--muted); font-size:11.5px;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .symbol-list { flex:1; min-height:0; overflow:auto; padding:4px; scrollbar-width:thin; }
+  .symbol-row { display:flex; align-items:center; gap:2px; min-height:22px; border-radius:4px; }
+  .symbol-row:hover { background:var(--hover); }
+  .symbol-row[aria-current=true] { background:light-dark(rgb(47 111 191 / .14), rgb(127 179 240 / .22)); }
+  .symbol-twisty { flex:none; display:inline-flex; align-items:center; justify-content:center; width:16px; height:16px;
+    padding:0; border:0; background:transparent; color:var(--muted); border-radius:3px; }
+  .symbol-twisty.blank { visibility:hidden; }
+  .symbol-twisty .ico { width:11px; height:11px; transition:transform .12s; }
+  .symbol-twisty.open .ico { transform:rotate(90deg); }
+  .symbol-label { flex:1; min-width:0; display:inline-flex; align-items:center; gap:6px; padding:2px 6px;
+    border:0; background:transparent; color:var(--ink); font-size:12.5px; text-align:start; border-radius:4px; }
+  .symbol-label .ico { width:13px; height:13px; flex:none; color:var(--muted); }
+  .symbol-name { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .symbol-line { margin-inline-start:auto; padding-inline-start:8px; color:var(--muted); font-size:11px;
+    font-variant-numeric:tabular-nums; }
+  .file-code .line[data-flash=true] { background:light-dark(rgb(47 111 191 / .14), rgb(127 179 240 / .22)); transition:background .2s; }
   .file-meta .file-more { width:26px; padding:3px; justify-content:center; }
   .file-meta .file-more .ico { width:15px; height:15px; }
   .file-meta .dirty { color:var(--accent); font-size:11.5px; }
@@ -694,6 +813,10 @@
   .ftree-edit { display:flex; align-items:center; gap:4px; min-height:22px; padding:1px 5px; }
   .ftree-edit .ico { flex:none; width:14px; height:14px; color:var(--muted); }
   .ftree-edit input { flex:1; min-width:0; height:20px; padding:0 4px; border:1px solid var(--accent); border-radius:3px; background:var(--base); color:var(--ink); font:12.5px/1.2 inherit; outline:none; }
+  /* A rejected name is reported under the field, like an editor's rename input. */
+  .ftree-edit.has-error { flex-wrap:wrap; padding-bottom:2px; }
+  .ftree-edit.has-error input { border-color:var(--accent); }
+  .ftree-edit-error { flex-basis:100%; color:var(--accent); font:11.5px/1.4 inherit; overflow-wrap:anywhere; }
   .ftree-row { display:flex; align-items:center; gap:4px; width:100%; min-height:22px; padding:1px 5px; border-radius:4px; text-align:start; color:var(--ink); }
   .ftree-row:hover { background:var(--hover); }
   .ftree-row[aria-current=true] { background:var(--soft); }
@@ -710,7 +833,44 @@
   .gs-D { color:light-dark(#b23a2f,#f0a296); }
   .gs-U, .gs-\? { color:light-dark(#a8482f,#e8a08c); }
   .gs-R, .gs-C { color:light-dark(#7a4fbf,#c4a9f0); }
-  .gs-dir { color:var(--muted); }
+  /* VS Code's Seti file icons, served from vendor/seti. */
+  @font-face { font-family:'seti'; src:url('/vendor/seti/seti.woff') format('woff'); font-weight:normal; font-style:normal; }
+  .seti-ico { font-family:'seti'; font-style:normal; font-size:16px; line-height:1; width:16px; height:16px;
+    display:inline-flex; align-items:center; justify-content:center; flex:none; -webkit-font-smoothing:antialiased; }
+  .ftree-row .seti-ico { width:16px; height:16px; }
+  .code-block { margin:10px 0; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:light-dark(#f7f5f2,#1b1a18); }
+  .code-bar { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:3px 8px; border-bottom:1px solid var(--line); font-size:11px; color:var(--muted); }
+  .code-lang { text-transform:lowercase; }
+  .code-copy { display:inline-flex; align-items:center; gap:4px; padding:2px 6px; border:0; border-radius:4px; background:transparent; color:var(--muted); font-size:11px; }
+  .code-copy:hover { color:var(--ink); background:var(--hover); }
+  .code-copy .ico { width:12px; height:12px; }
+  .code-block pre { margin:0; padding:10px 12px; overflow:auto; background:none; }
+  .row[data-selected=true] { background:light-dark(rgb(47 111 191 / .14), rgb(127 179 240 / .2)); }
+  .gh[data-selected=true] { background:light-dark(rgb(47 111 191 / .14), rgb(127 179 240 / .2)); border-radius:6px; }
+  .file-tab[data-selected=true] { background:light-dark(rgb(47 111 191 / .16), rgb(127 179 240 / .22)); }
+  .ftree-row:focus-visible, .git-file:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  /* File-type colours, tuned for both light and dark themes. */
+  .ico.ft-py { color:light-dark(#3572A5,#8ab4d8); }
+  .ico.ft-js { color:light-dark(#b8860b,#e5cf6a); }
+  .ico.ft-ts { color:light-dark(#2f6fbf,#7fb3f0); }
+  .ico.ft-go { color:light-dark(#0e7a9b,#63c6dc); }
+  .ico.ft-rs { color:light-dark(#a8482f,#e8a08c); }
+  .ico.ft-rb { color:light-dark(#9b2f3a,#e58f99); }
+  .ico.ft-php { color:light-dark(#5a4b9b,#b0a0e8); }
+  .ico.ft-java { color:light-dark(#8a5a2b,#d8b287); }
+  .ico.ft-c { color:light-dark(#3572A5,#8ab4d8); }
+  .ico.ft-code { color:light-dark(#4a6f8a,#9ab6cc); }
+  .ico.ft-html { color:light-dark(#b45309,#f0a86a); }
+  .ico.ft-xml { color:light-dark(#3f7a5a,#8fd0aa); }
+  .ico.ft-css { color:light-dark(#4162b5,#92aef0); }
+  .ico.ft-json { color:light-dark(#8a7f2b,#ddd48a); }
+  .ico.ft-yaml { color:light-dark(#9b3f5f,#f0a0bb); }
+  .ico.ft-md { color:light-dark(#2f6fbf,#7fb3f0); }
+  .ico.ft-text { color:var(--muted); }
+  .ico.ft-sql { color:light-dark(#7a5a2b,#d2b98a); }
+  .ico.ft-image { color:light-dark(#2e7d4f,#89cfa4); }
+  .ico.ft-shell { color:light-dark(#2e7d4f,#89cfa4); }
+  .ico.ft-archive { color:light-dark(#8a6a2b,#d8c08a); }
   .file-banner { flex:none; }
   .git-root + .git-root { margin-top:10px; padding-top:8px; border-top:1px solid var(--line); }
   .git-root-head { display:flex; gap:6px; align-items:center; width:100%; margin:2px 0 6px; padding:2px 4px; border-radius:4px; overflow:hidden; font-size:11.5px; color:var(--muted); text-align:start; }
@@ -724,7 +884,8 @@
   .git-root-head[aria-expanded=true] .chev, .git-group-head[aria-expanded=true] .chev { transform:rotate(90deg); }
   #git-panel-sections button.git-file { display:flex; align-items:center; gap:6px; width:100%; min-height:22px; padding:1px 5px 1px 15px; border-radius:4px; text-align:start; }
   #git-panel-sections button.git-file:hover, #git-panel-sections button.git-file[aria-current=true] { background:var(--hover); }
-  #git-panel-sections .git-letter { flex:none; width:13px; text-align:center; font:11px/1 ui-monospace,Consolas,monospace; }
+  #git-panel-sections .git-letter { flex:none; width:13px; margin-inline-start:auto; text-align:center; font:11px/1 ui-monospace,Consolas,monospace; }
+  #git-panel-sections .git-file .seti-ico { width:15px; height:15px; font-size:15px; }
   #git-panel-sections .git-path { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12.5px; }
   #git-panel-sections .git-dir { color:var(--muted); }
   #git-panel-head { position:sticky; top:-4px; z-index:1; display:flex; justify-content:flex-end; margin:-4px -5px 2px; padding:4px 5px 3px; background:var(--panel); }
@@ -768,6 +929,12 @@
   .term-tab:hover { color:var(--ink); background:var(--hover); }
   /* VS Code-style selection: the active tab is filled like a layer instead of an underline. */
   .term-tab[aria-selected=true] { color:var(--ink); background:light-dark(rgb(0 0 0 / .07), rgb(255 255 255 / .09)); }
+  .term-tab.selected { background:light-dark(rgb(47 111 191 / .16), rgb(127 179 240 / .22)); }
+  .term-tab { cursor:grab; }
+  .term-tab.dragging { opacity:.6; cursor:grabbing; }
+  .term-tab[data-drop=before] { box-shadow: inset 3px 0 0 var(--accent); }
+  .term-tab[data-drop=after] { box-shadow: inset -3px 0 0 var(--accent); }
+  body[data-terminal-dragging=true] { cursor:grabbing; user-select:none; }
   .term-tab[data-closed=true] { opacity:.55; }
   .term-tab .tt-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .term-tab .tt-root { flex:none; padding:0 3px; border:1px solid var(--line); border-radius:3px; color:var(--muted); font-size:9.5px; line-height:13px; }
@@ -844,6 +1011,7 @@
   <nav id="activitybar" aria-label="侧栏工具">
     <button id="activity-sessions" class="activity" type="button" aria-label="会话目录" title="会话目录（再次点击折叠）" aria-pressed="true"></button>
     <button id="activity-ssh" class="activity" type="button" aria-label="SSH 全局配置" title="SSH 全局配置（再次点击折叠）" aria-pressed="false"></button>
+    <button id="activity-settings" class="activity" type="button" aria-label="设置" title="设置"></button>
   </nav>
   <div id="directory-content">
     <div class="brand">
@@ -856,19 +1024,33 @@
     <input id="search" type="search" aria-label="搜索会话" placeholder="搜索会话">
     <div id="tree" aria-label="项目和会话"></div>
   </div>
-  <div id="ssh-panel" aria-label="SSH 全局配置" hidden>
+  <div id="ssh-panel" aria-label="SSH 目标" hidden>
     <div class="side-head">
-      <strong>SSH 配置</strong>
-      <button id="ssh-refresh" type="button" aria-label="刷新 SSH 配置" title="刷新"></button>
+      <strong>SSH 目标</strong>
+      <button id="ssh-add" type="button" aria-label="添加 SSH 目标" title="添加 SSH 目标"></button>
+      <button id="ssh-refresh" type="button" aria-label="刷新 SSH 目标" title="刷新"></button>
     </div>
-    <p class="side-hint">粘贴一条 SSH 命令即可保存，项目绑定远程目录时可以直接选用。</p>
-    <form id="ssh-form" autocomplete="off">
-      <input id="ssh-command" type="text" placeholder="ssh root@host -p 22" aria-label="SSH 命令" spellcheck="false">
+    <p class="side-hint">连接配置只保存在本应用（<span id="ssh-store" class="mono" title=""></span>），不读取也不修改系统的 ~/.ssh/config。</p>
+    <form id="ssh-form" class="ssh-card" autocomplete="off" hidden>
+      <div class="ssh-card-head"><span id="ssh-form-title">添加 SSH 目标</span><button id="ssh-form-close" type="button" aria-label="关闭">✕</button></div>
+      <input id="ssh-command" type="text" placeholder="粘贴 ssh 命令，例如 ssh root@host -p 22" aria-label="SSH 命令" spellcheck="false">
       <input id="ssh-name" type="text" maxlength="64" placeholder="名称（留空自动生成）" aria-label="配置名称" spellcheck="false">
-      <button id="ssh-save" type="submit">保存</button>
+      <input id="ssh-host" type="text" placeholder="主机" aria-label="主机" spellcheck="false">
+      <div class="ssh-pair">
+        <input id="ssh-user" type="text" placeholder="用户名（可留空）" aria-label="用户名" spellcheck="false">
+        <input id="ssh-port" type="number" min="1" max="65535" placeholder="端口 22" aria-label="端口">
+      </div>
+      <div class="ssh-pair">
+        <input id="ssh-key" type="text" placeholder="私钥路径（可选）" aria-label="私钥路径" spellcheck="false">
+        <button id="ssh-key-pick" type="button" class="ssh-mini">选择…</button>
+      </div>
+      <div class="ssh-actions">
+        <button id="ssh-cancel" type="button">取消</button>
+        <button id="ssh-save" type="submit">保存</button>
+      </div>
     </form>
     <div id="ssh-feedback" role="status"></div>
-    <div id="ssh-list" class="ssh-list" aria-label="SSH 配置列表"></div>
+    <div id="ssh-list" class="ssh-list" aria-label="SSH 目标列表"></div>
   </div>
   <div id="directory-splitter" role="separator" tabindex="0" aria-orientation="vertical" aria-controls="directory-content" aria-label="侧栏宽度" title="拖动调整宽度，双击恢复默认"></div>
 </aside>
@@ -961,7 +1143,7 @@
 <aside id="files-panel" aria-label="项目文件与 Git">
   <div class="files-head">
     <div id="files-tabs" role="tablist" aria-label="文件面板视图">
-      <button id="files-tab-files" type="button" role="tab" aria-selected="true" aria-controls="files-tree">文件</button>
+      <button id="files-tab-files" type="button" role="tab" aria-selected="true" aria-controls="files-tree">项目</button>
       <button id="files-tab-git" type="button" role="tab" aria-selected="false" aria-controls="git-panel">Git</button>
       <button id="files-tab-chat" type="button" role="tab" aria-selected="false" aria-controls="chat-panel">对话</button>
     </div>
@@ -989,37 +1171,116 @@
 <div id="queue-preview" role="tooltip" hidden></div>
 <dialog id="remote-dialog" class="rewind-review remote-dialog" aria-labelledby="remote-title">
   <header><strong id="remote-title">项目远程目录</strong><button id="remote-close" type="button" aria-label="关闭">✕</button></header>
-  <p class="muted" id="remote-intro">给这个项目绑定一个 SSH 远程目录。绑定后可以在右侧切到「远程」查看文件、Git，也可以在终端里选择远程执行命令。agent 仍在本机运行，通过 ssh 操作远程目录。</p>
+  <p class="muted" id="remote-intro">绑定一个 SSH 远程目录。连接配置保存在本应用的数据目录，不读取也不修改系统的 ~/.ssh/config。</p>
   <div class="remote-profile">
-    <span>全局配置</span>
+    <span>已保存配置</span>
     <select id="remote-profile" aria-label="已保存的 SSH 配置"></select>
-    <button id="remote-profile-delete" type="button" title="删除选中的全局配置">删除</button>
+    <button id="remote-profile-delete" type="button" title="删除选中的配置">删除</button>
   </div>
   <div class="remote-profile">
     <span>保存为</span>
-    <input id="remote-profile-name" placeholder="配置名称，留空自动命名" aria-label="全局配置名称" autocomplete="off" spellcheck="false">
-    <button id="remote-profile-save" type="button" title="把当前连接保存为全局配置，下次可直接选择">保存当前</button>
+    <input id="remote-profile-name" placeholder="配置名称，留空自动命名" aria-label="配置名称" autocomplete="off" spellcheck="false">
+    <button id="remote-profile-save" type="button" title="把当前连接保存为配置，下次可直接选择">保存当前</button>
   </div>
-  <div class="remote-row">
-    <span>连接方式</span>
-    <label><input type="radio" name="remote-kind" value="alias" checked> SSH 别名</label>
-    <label><input type="radio" name="remote-kind" value="manual"> 手动填写</label>
+  <label class="remote-field"><span>主机</span><input id="remote-host" placeholder="IP 或主机名" autocomplete="off" spellcheck="false"></label>
+  <div class="remote-pair">
+    <label class="remote-field"><span>用户名</span><input id="remote-user" placeholder="可留空" autocomplete="off" spellcheck="false"></label>
+    <label class="remote-field"><span>端口</span><input id="remote-port" type="number" min="1" max="65535" placeholder="22"></label>
   </div>
-  <label class="remote-field" data-kind="alias"><span>别名</span><input id="remote-alias" placeholder="例如 dsw，来自 ~/.ssh/config" autocomplete="off" spellcheck="false"></label>
-  <div data-kind="manual">
-    <label class="remote-field"><span>主机</span><input id="remote-host" placeholder="IP 或主机名" autocomplete="off" spellcheck="false"></label>
-    <div class="remote-pair">
-      <label class="remote-field"><span>用户名</span><input id="remote-user" placeholder="可留空" autocomplete="off" spellcheck="false"></label>
-      <label class="remote-field"><span>端口</span><input id="remote-port" type="number" min="1" max="65535" placeholder="22"></label>
-    </div>
-    <label class="remote-field"><span>私钥</span><input id="remote-key" placeholder="本机绝对路径，可留空" autocomplete="off" spellcheck="false"></label>
-  </div>
+  <label class="remote-field"><span>私钥</span><span class="remote-with-button"><input id="remote-key" placeholder="本机绝对路径，可留空" autocomplete="off" spellcheck="false"><button id="remote-key-pick" type="button" title="选择私钥文件">选择…</button></span></label>
   <label class="remote-field"><span>远程目录</span><input id="remote-directory" placeholder="例如 /home/me/project" autocomplete="off" spellcheck="false"></label>
   <div id="remote-status" class="muted" role="status"></div>
   <div class="actions">
     <button id="remote-remove" type="button">解除绑定</button>
     <button id="remote-test" type="button">测试连接</button>
     <button id="remote-save" type="button">保存并测试</button>
+  </div>
+</dialog>
+<dialog id="settings-dialog" class="settings-dialog" aria-labelledby="settings-title">
+  <header class="settings-head">
+    <strong id="settings-title">设置</strong>
+    <input id="settings-search" type="search" placeholder="搜索设置" aria-label="搜索设置" autocomplete="off">
+    <button id="settings-close" type="button" aria-label="关闭">✕</button>
+  </header>
+  <div class="settings-body">
+    <nav class="settings-nav" aria-label="设置分类">
+      <button type="button" data-section-target="general" aria-current="true">常规</button>
+      <button type="button" data-section-target="editor">编辑器</button>
+      <button type="button" data-section-target="terminal">终端</button>
+      <button type="button" data-section-target="data">数据</button>
+      <button type="button" data-section-target="ssh">SSH</button>
+      <div class="settings-nav-foot"><button id="settings-reset-all" type="button">全部恢复默认</button></div>
+    </nav>
+    <div class="settings-main" id="settings-main">
+      <section class="settings-section" data-section="general" aria-labelledby="settings-general">
+        <h3 id="settings-general">常规</h3>
+        <div class="settings-row" data-keywords="通知 notification 回复">
+          <div class="settings-label"><span>回复完成时显示系统通知</span><small>回复结束时弹出系统通知，点击可回到对应会话</small></div>
+          <input id="setting-notify" type="checkbox">
+        </div>
+        <div class="settings-row" data-keywords="终端 terminal 启动 恢复">
+          <div class="settings-label"><span>启动时恢复上次打开的终端</span><small>关闭此项后，每次启动都不自动打开终端面板</small></div>
+          <input id="setting-terminal-start" type="checkbox">
+        </div>
+        <footer class="settings-footer"><span class="settings-state" data-state="general"></span><button type="button" data-reset="general">恢复默认</button><button type="button" data-save="general">保存常规</button></footer>
+      </section>
+
+      <section class="settings-section" data-section="editor" aria-labelledby="settings-editor">
+        <h3 id="settings-editor">编辑器</h3>
+        <div class="settings-row" data-keywords="换行 wrap 预览">
+          <div class="settings-label"><span>文件预览默认自动换行</span><small>只影响默认值，单个文件仍可单独切换</small></div>
+          <input id="setting-wrap" type="checkbox">
+        </div>
+        <footer class="settings-footer"><span class="settings-state" data-state="editor"></span><button type="button" data-reset="editor">恢复默认</button><button type="button" data-save="editor">保存编辑器设置</button></footer>
+      </section>
+
+      <section class="settings-section" data-section="terminal" aria-labelledby="settings-terminal">
+        <h3 id="settings-terminal">终端</h3>
+        <div class="settings-row" data-keywords="字号 font 大小">
+          <div class="settings-label"><span>终端字号</span><small>保存后立即应用到已打开的终端</small></div>
+          <select id="setting-terminal-font">
+            <option value="11">11 px</option><option value="12">12 px</option><option value="13">13 px</option>
+            <option value="14">14 px</option><option value="15">15 px</option><option value="16">16 px</option>
+            <option value="18">18 px</option><option value="20">20 px</option>
+          </select>
+        </div>
+        <footer class="settings-footer"><span class="settings-state" data-state="terminal"></span><button type="button" data-reset="terminal">恢复默认</button><button type="button" data-save="terminal">保存终端设置</button></footer>
+      </section>
+
+      <section class="settings-section" data-section="data" aria-labelledby="settings-data">
+        <h3 id="settings-data">数据</h3>
+        <div class="settings-row" data-keywords="剪贴板 clipboard 历史 上限">
+          <div class="settings-label"><span>剪贴板历史上限</span><small>超出后自动删除最旧的记录</small></div>
+          <input id="setting-clip-limit" type="number" min="1" max="100">
+        </div>
+        <div class="settings-row settings-path-row" data-keywords="数据目录 folder 路径">
+          <div class="settings-label"><span>数据目录</span><small>会话、设置和附件都保存在这里</small></div>
+          <div class="settings-path"><code id="settings-data-dir" title=""></code><button type="button" data-copy="settings-data-dir">复制</button></div>
+        </div>
+        <footer class="settings-footer"><span class="settings-state" data-state="data"></span><button type="button" data-reset="data">恢复默认</button><button type="button" data-save="data">保存数据设置</button></footer>
+      </section>
+
+      <section class="settings-section" data-section="ssh" aria-labelledby="settings-ssh">
+        <h3 id="settings-ssh">SSH</h3>
+        <div class="settings-row settings-path-row" data-keywords="ssh 配置 路径">
+          <div class="settings-label"><span>SSH 配置存储</span><small>只保存在本应用内，不使用系统的 ~/.ssh/config</small></div>
+          <div class="settings-path"><code id="settings-ssh-file" title=""></code><button type="button" data-copy="settings-ssh-file">复制</button></div>
+        </div>
+        <div class="settings-row" data-keywords="管理 ssh 目标">
+          <div class="settings-label"><span>管理 SSH 目标</span><small>添加、编辑、测试连接和绑定到项目</small></div>
+          <button id="settings-ssh-manage" type="button">打开 SSH 目标…</button>
+        </div>
+        <footer class="settings-footer"><span class="settings-state" data-state="ssh"></span></footer>
+      </section>
+    </div>
+  </div>
+</dialog>
+<dialog id="confirm-dialog" class="rewind-review" aria-labelledby="confirm-title">
+  <strong id="confirm-title"></strong>
+  <p id="confirm-text" class="muted"></p>
+  <div class="actions">
+    <button id="confirm-cancel" type="button">取消</button>
+    <button id="confirm-ok" type="button">确定</button>
   </div>
 </dialog>
 <dialog id="rewind-review" class="rewind-review" aria-labelledby="rewind-title">
@@ -1407,8 +1668,8 @@
     node.dataset.error = String(Boolean(error));
   }
 
-  // Operational feedback is a transient toast. The composer's top-left region
-  // is reserved for connection state only, so the last action never lingers there.
+  // Operational feedback is a transient toast that dismisses itself. There is no close
+  // button: like an editor's file notifications, it fades after a few seconds.
   function toast(text, error = false) {
     const message = String(text || '').trim();
     if (!message) return;
@@ -1418,23 +1679,38 @@
     item.dataset.error = String(Boolean(error));
     item.setAttribute('role', error ? 'alert' : 'status');
     const body = Object.assign(document.createElement('span'), { className: 'toast-text', textContent: message });
-    const close = Object.assign(document.createElement('button'), { type: 'button', className: 'toast-close', textContent: '✕' });
-    close.setAttribute('aria-label', '关闭提示');
     const dismiss = () => {
       clearTimeout(timer);
       if (item.classList.contains('leaving')) return;
       item.classList.add('leaving');
       setTimeout(() => item.remove(), 130);
     };
-    close.onclick = dismiss;
-    item.append(body, close);
+    item.append(body);
+    item.onclick = dismiss;
     box.append(item);
     while (box.children.length > 4) box.firstElementChild.remove();
-    const timer = setTimeout(dismiss, error ? 7000 : 3500);
+    const timer = setTimeout(dismiss, error ? 3200 : 2200);
   }
 
   function fail(error) {
     toast(error?.message || String(error || '操作失败'), true);
+  }
+
+  // A modal confirmation for destructive actions, like an editor's delete prompt.
+  function confirmDialog(title, text, okLabel = '确定') {
+    const dialog = $('confirm-dialog');
+    $('confirm-title').textContent = title;
+    $('confirm-text').textContent = text;
+    $('confirm-ok').textContent = okLabel;
+    return new Promise(resolve => {
+      const done = value => { dialog.close(); resolve(value); };
+      $('confirm-ok').onclick = () => done(true);
+      $('confirm-cancel').onclick = () => done(false);
+      dialog.oncancel = event => { event.preventDefault(); done(false); };
+      dialog.onclick = event => { if (event.target === dialog) done(false); };
+      dialog.showModal();
+      $('confirm-ok').focus();
+    });
   }
 
   // Routine actions should not narrate themselves; errors and connection state
@@ -1554,6 +1830,7 @@
     right: '<path d="M9 6l6 6-6 6"/>',
     info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8v.01"/>',
     refresh: '<path d="M20 11a8 8 0 1 0-.6 3.6"/><path d="M20 5v6h-6"/>',
+    gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M21.5 12h-3M5.5 12h-3M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1M18.7 18.7l-2.1-2.1M7.4 7.4 5.3 5.3"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
     panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
     git: '<circle cx="6" cy="6" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="18" cy="7.5" r="2.2"/><path d="M6 8.2v7.6M18 9.7c0 3.2-2.6 3.6-5.6 4"/>',
@@ -1562,8 +1839,26 @@
     keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.4"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14.5h8"/>',
     clear: '<path d="M4 7h16M9 7V5h6v2M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M10 11v6M14 11v6"/>',
     filePlus: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6M9 14h6"/>',
+    // Breadcrumb symbol kinds, matching VS Code's outline icons closely enough to read at 13px.
+    symFunc: '<circle cx="7" cy="8" r="2.2"/><circle cx="17" cy="8" r="2.2"/><path d="M9.2 8h5.6M5 16h14"/>',
+    symClass: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 9h8M8 13h5"/>',
+    symKey: '<path d="M9 4C7 4 7 8 7 12s0 8-2 8M15 4c2 0 2 4 2 8s0 8 2 8"/>',
+    symHeading: '<path d="M6 5v14M18 5v14M6 12h12"/>',
+    symTag: '<path d="M4 5h8l8 7-8 7H4z"/>',
     folderPlus: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/>',
+    // File families, so names in the tree and the Git list read at a glance.
+    fileCode: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m11 12-2.5 2.5L11 17M15 12l2.5 2.5L15 17"/>',
+    fileMarkup: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m10 12-3 2.5 3 2.5M14 12l3 2.5-3 2.5"/>',
+    fileStyle: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M11.5 12l-1 5M14.5 12l-1 5M9.5 14h6"/>',
+    fileData: '<path d="M9.5 3.5c-2 0-2.2 2.3-2.2 8.5s.2 8.5 2.2 8.5M14.5 3.5c2 0 2.2 2.3 2.2 8.5s-.2 8.5-2.2 8.5"/>',
+    fileText: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 16h6M9 19h4"/>',
+    fileImage: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.4"/><path d="m4 18 5-5 4 4 3-3 4 4"/>',
+    fileShell: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="m9 12 2.5 2L9 16M13.5 16h3"/>',
+    fileArchive: '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 3v6M10 6h4M12 11v9"/>',
   };
+  // File icons live in web/js/file-icons.js; the page only adapts the call.
+  const fileIcon = name => window.fileIcons.fileIcon(name);
+
   function icon(name) {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
@@ -1695,6 +1990,7 @@
       button.setAttribute('role', 'menuitem');
       button.disabled = Boolean(item.disabled);
       if (item.danger) button.className = 'danger';
+      if (item.current) button.setAttribute('aria-current', 'true');
       const text = document.createElement('span');
       text.className = 'l';
       text.append(item.label);
@@ -2296,6 +2592,25 @@
     return link;
   }
 
+  // Links render as <a target="_blank">, but the embedded WebView has no window to open them in.
+  // A delegated handler catches every link (rendered or injected) and hands it to the browser.
+  function externalLinkHandler(url) {
+    return event => {
+      if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      event.stopPropagation();
+      void openExternal(url).catch(fail);
+    };
+  }
+
+  document.addEventListener('click', event => {
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    if (!link || !link.matches('a[href^="http"]')) return;
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    void openExternal(link.href).catch(fail);
+  }, true);
+
   const markdownLink = /^\[([^\]\n]+)\]\((?:<(https?:\/\/[^<>\n]+)>|(https?:\/\/(?:[^\s()<>]|\([^()\n]*\))+))(?:[ \t]+"[^"\n]*")?\)$/i;
 
   // File previews render their own links; route those through the same external
@@ -2834,7 +3149,7 @@
   function chip(name, onRemove) {
     const item = document.createElement('div');
     item.className = 'chip';
-    item.append(icon('file'), Object.assign(document.createElement('span'), { textContent: name, title: name }));
+    item.append(fileIcon(name), Object.assign(document.createElement('span'), { textContent: name, title: name }));
     if (onRemove) item.append(Object.assign(document.createElement('button'), { type: 'button', textContent: '✕', title: '移除', onclick: onRemove }));
     return item;
   }
@@ -3119,7 +3434,8 @@
           const button = Object.assign(document.createElement('button'), { type: 'button' });
           const type = status === '??' ? '未跟踪' : [status[0] !== ' ' ? '有暂存' : '', status[1] !== ' ' ? '有未暂存' : ''].filter(Boolean).join('、');
           button.title = type;
-          button.append(Object.assign(document.createElement('small'), { textContent: status }), document.createTextNode(name));
+          const nameNode = Object.assign(document.createElement('span'), { className: 'git-name', textContent: name });
+          button.append(Object.assign(document.createElement('small'), { textContent: status }), fileIcon(name), nameNode);
           button.onclick = () => void showGitFile(id, name, button);
           $('gitFiles').append(button);
         }
@@ -3541,31 +3857,87 @@
     renderTree();
   }
 
-  function removeProject(project) {
+  async function removeProject(project, sessionCount = 0) {
+    const detail = sessionCount > 0
+      ? `移除「${label(project)}」会同时删除它下面的 ${sessionCount} 条会话，不可撤销。`
+      : `只把「${label(project)}」从列表里移除，不会删除文件夹。`;
+    if (!await confirmDialog('移除项目', detail, '移除')) return;
     return perform(async () => {
-      await call('remove_project', { project });
+      const result = await call('remove_project', { project });
       if (current === project) current = '';
       await refresh();
       render();
+      tell('已移除项目' + (result?.removedSessions ? '和 ' + result.removedSessions + ' 条会话' : ''));
     });
   }
 
-  function projectMenu(project, hasSessions) {
+  // Project multi-select, mirroring the session list.
+  const selectedProjects = new Set();
+  let projectAnchor = '';
+
+  function selectProject(event, project) {
+    if (event.ctrlKey || event.metaKey) {
+      if (selectedProjects.has(project)) selectedProjects.delete(project);
+      else { selectedProjects.add(project); projectAnchor = project; }
+      renderTree();
+      return;
+    }
+    const order = projects;
+    const from = order.indexOf(projectAnchor);
+    const to = order.indexOf(project);
+    if (from < 0 || to < 0) return;
+    selectedProjects.clear();
+    for (const name of order.slice(Math.min(from, to), Math.max(from, to) + 1)) selectedProjects.add(name);
+    renderTree();
+  }
+
+  async function removeSelectedProjects() {
+    const chosen = [...selectedProjects].filter(project => hasProjectSessions(project));
+    const busy = chosen.find(project => sessions.some(item => item.project === project && item.running));
+    if (busy) { fail(new Error('选中的项目里还有回复在进行，稍后再移除。')); return; }
+    const count = chosen.reduce((total, project) => total + sessions.filter(item => item.project === project).length, 0);
+    const detail = `将移除 ${chosen.length} 个项目` + (count ? `，并删除它们下面的 ${count} 条会话` : '') + '。此操作不可撤销。';
+    if (!await confirmDialog('移除选中的项目', detail, '移除')) return;
+    let failed = 0;
+    for (const project of chosen) {
+      try { await call('remove_project', { project }); } catch { failed++; }
+    }
+    selectedProjects.clear();
+    if (chosen.includes(current)) current = '';
+    await refresh();
+    render();
+    if (failed) fail(new Error(failed + ' 个项目未能移除。'));
+  }
+
+  function hasProjectSessions(project) {
+    return sessions.some(item => item.project === project);
+  }
+
+  function projectMenu(project, hasSessions, anchor) {
+    const count = sessions.filter(item => item.project === project).length;
+    const batch = selectedProjects.has(project) && selectedProjects.size > 1 ? selectedProjects.size : 0;
     return [
+      ...(batch
+        ? [{ label: '移除选中的 ' + batch + ' 个项目', danger: true, run: () => void removeSelectedProjects() }, '-']
+        : []),
       { label: '新建会话', run: () => startNew(project) },
       { label: '项目信息', hint: '记忆、Skills 和 MCP 服务', disabled: !connected || busy, run: () => openInfo('skills', project) },
       { label: '重命名', hint: '只改显示名称，不改文件夹', run: () => renameProject(project) },
       { label: '复制路径', run: () => copyText(project).then(() => tell('已复制：' + project), fail) },
-      { label: '远程目录…', hint: '绑定 SSH 远程目录，浏览远程文件和 Git', run: () => void openRemoteDialog(project) },
+      { label: '远程目录…', hint: '选择已保存的 SSH 配置，或手动填写', run: () => void openRemoteChooser(project, anchor) },
       { label: '在文件资源管理器中打开', run: () => perform(() => call('open_folder', { project })) },
       '-',
-      { label: '移除项目', hint: hasSessions ? '请先删除该项目下的会话' : '', danger: true, disabled: hasSessions, confirm: '再点一次确认移除', run: () => removeProject(project) },
+      { label: '移除项目', hint: hasSessions ? '会同时删除该项目下的 ' + count + ' 条会话' : '只从列表移除，不删除文件夹', danger: true, run: () => void removeProject(project, count) },
     ];
   }
 
   function sessionMenu(item) {
     const live = item.running || (item.id === session?.id && running);
+    const batch = selectedSessions.has(item.id) && selectedSessions.size > 1 ? selectedSessions.size : 0;
     return [
+      ...(batch
+        ? [{ label: '删除选中的 ' + batch + ' 条会话', danger: true, run: () => void deleteSelectedSessions() }, '-']
+        : []),
       ...(live ? [{ label: '停止回复', run: () => call('stop_message', { id: item.id }).catch(fail) }, '-'] : []),
       { label: '重命名', hint: live ? '回复进行中，暂不可用' : '', disabled: live, run: () => { renaming = item.id; renderTree(); } },
       {
@@ -3592,7 +3964,7 @@
   function moreButton(title, items) {
     const button = action('', title);
     button.append(icon('dots'));
-    button.onclick = event => { event.stopPropagation(); if (menuAnchor === button) return closeMenu(); openMenu(button, items()); };
+    button.onclick = event => { event.stopPropagation(); if (menuAnchor === button) return closeMenu(); openMenu(button, items(button)); };
     return button;
   }
 
@@ -3617,6 +3989,49 @@
     }
   }
 
+  // Session multi-select: Ctrl/Cmd toggles, Shift extends within the project, plain click opens.
+  const selectedSessions = new Set();
+  let sessionAnchor = '';
+
+  function handleSessionSelect(event, item, list) {
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      if (selectedSessions.has(item.id)) selectedSessions.delete(item.id);
+      else { selectedSessions.add(item.id); sessionAnchor = item.id; }
+      renderTree();
+      return;
+    }
+    if (event.shiftKey) {
+      event.preventDefault();
+      const ids = list.map(entry => entry.id);
+      const from = ids.indexOf(sessionAnchor);
+      const to = ids.indexOf(item.id);
+      if (from >= 0 && to >= 0) {
+        selectedSessions.clear();
+        for (const id of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) selectedSessions.add(id);
+        renderTree();
+      }
+      return;
+    }
+    selectedSessions.clear();
+    void openSession(item.id);
+  }
+
+  async function deleteSelectedSessions() {
+    const ids = [...selectedSessions];
+    if (!ids.length) return;
+    if (!await confirmDialog('删除会话', `确定删除选中的 ${ids.length} 条会话吗？此操作不可撤销。`, '删除')) return;
+    let failed = 0;
+    for (const id of ids) {
+      try { await call('delete_session', { id }); } catch { failed++; }
+    }
+    selectedSessions.clear();
+    if (ids.includes(session?.id)) { session = null; current = current || ''; }
+    await refresh();
+    render();
+    if (failed) fail(new Error(failed + ' 条会话未能删除，可能正在回复中。'));
+  }
+
   function renderTree() {
     const query = $('search').value.trim().toLowerCase();
     const groups = projects.map((project, index) => {
@@ -3636,7 +4051,24 @@
       const head = document.createElement('div');
       head.className = 'gh';
       head.dataset.current = String(project === current);
-      head.oncontextmenu = event => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, projectMenu(project, mine.length > 0)); };
+      head.dataset.selected = String(selectedProjects.has(project));
+      // Ctrl/Cmd toggles, Shift extends: projects can be batch-acted on like sessions.
+      head.addEventListener('click', event => {
+        if (!(event.ctrlKey || event.metaKey || event.shiftKey)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        selectProject(event, project);
+      }, true);
+      head.oncontextmenu = event => {
+        event.preventDefault();
+        if (!selectedProjects.has(project)) {
+          selectedProjects.clear();
+          selectedProjects.add(project);
+          projectAnchor = project;
+          renderTree();
+        }
+        openMenu({ x: event.clientX, y: event.clientY }, projectMenu(project, mine.length > 0, { x: event.clientX, y: event.clientY }));
+      };
       if (renamingProject === project) {
         const input = Object.assign(document.createElement('input'), { value: label(project), maxLength: 60, ariaLabel: '项目名称' });
         input.style.cssText = 'flex:1;min-width:0;margin:2px 4px;padding:3px 6px;border:1px solid var(--accent);background:var(--base)';
@@ -3675,13 +4107,14 @@
           }
           head.append(Object.assign(document.createElement('small'), { className: 'project-count', textContent: mine.length, title: mine.length + ' 条会话' }));
         }
-        head.append(create, moreButton('项目操作', () => projectMenu(project, mine.length > 0)));
+        head.append(create, moreButton('项目操作', button => projectMenu(project, mine.length > 0, button)));
       }
       group.append(head, children);
       if (!expanded) return group;
       for (const item of matches) {
         const row = document.createElement('div');
         row.className = 'row';
+        row.dataset.selected = String(selectedSessions.has(item.id));
         row.setAttribute('aria-current', String(item.id === session?.id));
         if (renaming === item.id) {
           const input = Object.assign(document.createElement('input'), { value: item.title, maxLength: 80, ariaLabel: '会话名称' });
@@ -3716,9 +4149,13 @@
           open.append(indicator);
         }
         else open.append(Object.assign(document.createElement('small'), { textContent: ago(item.updated) }));
-        open.onclick = () => openSession(item.id);
+        open.onclick = event => handleSessionSelect(event, item, matches);
         open.ondblclick = () => { if (!item.running) { renaming = item.id; renderTree(); } };
-        row.oncontextmenu = event => { event.preventDefault(); openMenu({ x: event.clientX, y: event.clientY }, sessionMenu(item)); };
+        row.oncontextmenu = event => {
+          event.preventDefault();
+          if (!selectedSessions.has(item.id)) { selectedSessions.clear(); selectedSessions.add(item.id); sessionAnchor = item.id; renderTree(); }
+          openMenu({ x: event.clientX, y: event.clientY }, sessionMenu(item));
+        };
         row.append(open, moreButton('会话操作', () => sessionMenu(item)));
         children.append(row);
       }
@@ -3809,7 +4246,10 @@
   }
 
   async function openSession(id) {
-    if (busy || !connected || session?.id === id) return;
+    if (busy || !connected) return;
+    // Choosing a session always lands in the conversation, the same way opening a file lands in the File view.
+    if (view !== 'chat') showView('chat');
+    if (session?.id === id) return;
     await perform(async () => {
       savePromptDraft();
       const opened = await call('read_session', { id });
@@ -4464,6 +4904,7 @@
     const cached = fileContents.get(key);
     if (cached?.data?.mediaUrl) URL.revokeObjectURL(cached.data.mediaUrl);
     fileContents.delete(key);
+    previewCache.delete(key);
   }
 
   function setFileStatus(left, right) {
@@ -4693,10 +5134,11 @@
     const key = 'file:' + project + ':' + root + ':' + path;
     if (!openFiles.some(file => file.key === key)) openFiles.push({ key, project, path, kind: 'file', root });
     activeByProject.set(project, key);
-    showView('file');
     dismissFilesOverlay();
     renderFileTabs();
-    renderFileView();
+    // showView renders the file view when it switches; rendering again would rebuild it twice.
+    if (view === 'file') renderFileView();
+    else showView('file');
   }
 
   // On narrow screens the files panel is a fixed overlay that would cover the
@@ -4714,10 +5156,11 @@
     const key = 'diff:' + project + ':' + root + ':' + path;
     if (!openFiles.some(file => file.key === key)) openFiles.push({ key, project, path, kind: 'diff', root });
     activeByProject.set(project, key);
-    showView('file');
     dismissFilesOverlay();
     renderFileTabs();
-    renderFileView();
+    // showView renders the file view when it switches; rendering again would rebuild it twice.
+    if (view === 'file') renderFileView();
+    else showView('file');
   }
 
   // Opens a file the terminal printed, even when it lives outside the project
@@ -4741,10 +5184,11 @@
     }
     fileRoot = root;
     activeByProject.set(project, key);
-    showView('file');
     dismissFilesOverlay();
     renderFileTabs();
-    renderFileView();
+    // showView renders the file view when it switches; rendering again would rebuild it twice.
+    if (view === 'file') renderFileView();
+    else showView('file');
   }
 
   function closeFileTab(file) {
@@ -4775,7 +5219,11 @@
   function openFileMenu(event, file) {
     const buffer = editorBuffers.get(file.key);
     const editable = file.kind !== 'diff';
+    const batch = selectedFileTabs.has(file.key) && selectedFileTabs.size > 1 ? selectedFileTabs.size : 0;
     openMenu({ x: event.clientX, y: event.clientY }, [
+      ...(batch
+        ? [{ label: '关闭选中的 ' + batch + ' 个标签', run: () => void closeTabGroup(tabs => tabs.filter(tab => selectedFileTabs.has(tab.key))) }, '-']
+        : []),
       {
         label: file.kind === 'diff' ? '查看差异' : '在 File 视图打开',
         run: () => {
@@ -4794,7 +5242,20 @@
       ...filePathMenuItems(file),
       '-',
       { label: '关闭标签', run: () => requestCloseFile(file, fileTabs) },
+      { label: '关闭其他标签', run: () => void closeTabGroup(tabs => tabs.filter(tab => tab !== file)) },
+      { label: '关闭右侧标签', run: () => void closeTabGroup(tabs => { const i = tabs.indexOf(file); return i < 0 ? [] : tabs.slice(i + 1); }) },
+      { label: '关闭左侧标签', run: () => void closeTabGroup(tabs => { const i = tabs.indexOf(file); return i < 0 ? [] : tabs.slice(0, i); }) },
+      { label: '关闭全部标签', run: () => void closeTabGroup(tabs => tabs) },
     ]);
+  }
+
+  // Closes the chosen tabs of the current project, warning once when any has unsaved edits.
+  async function closeTabGroup(pick) {
+    const targets = pick(projectFiles()).filter(Boolean);
+    if (!targets.length) return;
+    const dirty = targets.filter(tab => editorBuffers.get(tab.key)?.dirty);
+    if (dirty.length && !await confirmDialog('关闭标签', `${dirty.length} 个标签有未保存的修改，关闭后会丢弃。`, '仍然关闭')) return;
+    for (const tab of targets) closeFileTab(tab);
   }
 
   function updateTabDirty(file) {
@@ -4827,6 +5288,10 @@
     renderFileTabs();
   }
 
+  // File tab multi-select: Ctrl/Cmd toggles, Shift extends; the menu closes the selection.
+  const selectedFileTabs = new Set();
+  let fileTabAnchor = '';
+
   function renderFileTabs() {
     const files = projectFiles();
     const key = activeFileKey();
@@ -4835,6 +5300,7 @@
         className: 'file-tab', draggable: true, tabIndex: 0, title: (file.root === 'remote' ? '远程 · ' : '') + file.path,
       });
       tab.dataset.key = file.key;
+      tab.dataset.selected = String(selectedFileTabs.has(file.key));
       tab.setAttribute('role', 'tab');
       tab.setAttribute('aria-selected', String(file.key === key));
       tab.append(icon(file.kind === 'diff' ? 'git' : 'file'),
@@ -4845,7 +5311,27 @@
       close.append(icon('close'));
       close.onclick = event => { event.stopPropagation(); requestCloseFile(file, close); };
       tab.append(close);
-      tab.onclick = () => {
+      tab.onclick = event => {
+        if (event.ctrlKey || event.metaKey) {
+          event.preventDefault();
+          if (selectedFileTabs.has(file.key)) selectedFileTabs.delete(file.key);
+          else { selectedFileTabs.add(file.key); fileTabAnchor = file.key; }
+          renderFileTabs();
+          return;
+        }
+        if (event.shiftKey) {
+          event.preventDefault();
+          const keys = files.map(entry => entry.key);
+          const from = keys.indexOf(fileTabAnchor);
+          const to = keys.indexOf(file.key);
+          if (from >= 0 && to >= 0) {
+            selectedFileTabs.clear();
+            for (const value of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) selectedFileTabs.add(value);
+            renderFileTabs();
+          }
+          return;
+        }
+        selectedFileTabs.clear();
         activeByProject.set(fileProject(), file.key);
         renderFileTabs();
         renderFileView();
@@ -4932,22 +5418,94 @@
   }
 
   // Breadcrumb: dim leading directories, emphasize the file name (VS Code style).
+  // VS Code style breadcrumb: workspace root, each folder, the file name, then the symbol
+  // covering the visible line. Clicking a segment lists what sits next to it.
   function fillFileMetaPath(label, file) {
     const full = fullFilePath(file);
     const name = fileBaseName(file.path);
-    const dir = full.endsWith(name) ? full.slice(0, -name.length) : '';
     label.replaceChildren();
     label.title = full;
-    if (dir) {
-      label.append(
-        Object.assign(document.createElement('span'), { className: 'dir', textContent: dir.replace(/[\\/]$/, '') }),
-        Object.assign(document.createElement('span'), { className: 'sep', textContent: '›' }),
-      );
+    const relative = String(file.path || '');
+    const navigable = file.kind !== 'path' && relative && !relative.startsWith('..') && !/^[A-Za-z]:/.test(relative);
+    const parts = navigable ? relative.split('/').filter(Boolean) : [name];
+    const project = file.project;
+    const root = file.root;
+
+    const addSep = node => {
+      label.append(Object.assign(document.createElement('span'), { className: 'sep', textContent: '›' }));
+      return node;
+    };
+    const addCrumb = (text, isFile, run, title) => {
+      const button = Object.assign(document.createElement('button'), {
+        type: 'button', className: isFile ? 'crumb crumb-file' : 'crumb',
+      });
+      // The file segment carries its type icon, like the breadcrumb in an editor.
+      if (isFile) button.append(fileIcon(text), Object.assign(document.createElement('span'), { textContent: text }));
+      else button.textContent = text;
+      button.title = title || text;
+      if (run) button.onclick = run;
+      else button.disabled = true;
+      label.append(button);
+      return button;
+    };
+
+    // Paths outside the project have no tree to list, so the breadcrumb stays static.
+    if (!navigable) {
+      const cut = full.slice(0, Math.max(0, full.length - name.length)).replace(/[\/]+$/, '');
+      if (cut) label.append(Object.assign(document.createElement('span'), { className: 'dir', textContent: cut }), addSep());
+      label.append(Object.assign(document.createElement('strong'), { className: 'name', textContent: name }));
+      return;
     }
-    label.append(Object.assign(document.createElement('strong'), { className: 'name', textContent: name }));
+
+    if (parts.length > 4) {
+      // Keep the project root, an ellipsis and the last two segments, like a squeezed breadcrumb.
+      addCrumb(base(project), false, () => openBreadcrumbMenu(project, root, '', true, null));
+      addSep();
+      const hidden = parts.slice(0, -2);
+      const more = addCrumb('…', false, null, hidden.join(' › '));
+      more.disabled = false;
+      more.onclick = () => openMenu(more, hidden.map((text, index) => ({
+        label: text,
+        run: () => openBreadcrumbMenu(project, root, hidden.slice(0, index + 1).join('/'), true, more),
+      })));
+      addSep();
+      const lastDir = parts.slice(-2, -1).join('/');
+      addCrumb(parts[parts.length - 2], false, () => openBreadcrumbMenu(project, root, lastDir, true, null));
+      addSep();
+      addCrumb(name, true, () => openBreadcrumbMenu(project, root, parts.slice(0, -1).join('/'), true, null));
+      return;
+    }
+
+    addCrumb(base(project), false, () => openBreadcrumbMenu(project, root, '', true, null));
+    parts.forEach((text, index) => {
+      addSep();
+      const isFile = index === parts.length - 1;
+      const dir = parts.slice(0, index).join('/');
+      addCrumb(text, isFile, () => openBreadcrumbMenu(project, root, isFile ? dir : parts.slice(0, index + 1).join('/'), true, null));
+    });
   }
 
-  // Remote bindings load asynchronously; update the label in place instead of rebuilding the editor.
+  // Lists a folder's children (folders and files) or, for a file segment, its siblings.
+  async function openBreadcrumbMenu(project, root, dir, includeFiles, anchor) {
+    try {
+      const listing = await call('list_dir', { project, path: dir, root });
+      const entries = (listing.entries || []).filter(entry => includeFiles || entry.dir).slice(0, 400);
+      if (!entries.length) { toast('这个目录里没有可列出的条目。'); return; }
+      const target = anchor || document.activeElement;
+      openMenu(target, entries.map(entry => ({
+        label: entry.name,
+        hint: entry.dir ? '文件夹' : '',
+        run: () => {
+          if (entry.dir) void openBreadcrumbMenu(project, root, dir ? dir + '/' + entry.name : entry.name, true, target);
+          else openFileTab(dir ? dir + '/' + entry.name : entry.name, root);
+        },
+      })));
+    } catch (error) {
+      toast(error.message, true);
+    }
+  }
+
+  // Remote bindings load asynchronously; update the label in place instead of rebuilding the editor.  // Remote bindings load asynchronously; update the label in place instead of rebuilding the editor.
   function refreshFileMetaPath() {
     const label = filePreview.querySelector('.file-meta .path');
     const file = activeFileEntry();
@@ -4999,6 +5557,7 @@
   function renderFileView() {
     const file = activeFileEntry();
     delete filePreview.dataset.media;
+    delete filePreview.dataset.html;
     // The find bar belongs to one file; switching tabs (or closing the last
     // file) should not leave a stale query pointing at another file.
     if (fileFind.open && fileFind.key !== (file?.key || '')) hideFileFind();
@@ -5041,6 +5600,9 @@
 
   const fileModes = new Map();
   const fileWrap = new Map();
+  // Rendered read-only previews, keyed by file, so switching tabs does not rebuild the DOM.
+  const previewCache = new Map();
+  const previewChunk = 800;
   function fileMode(file, editable) {
     const value = fileModes.get(file.key);
     if (value === 'preview') return 'preview';
@@ -5329,18 +5891,49 @@
         const safe = safeMarkdownHref(href);
         if (!safe) { parent.append(match[10]); }
         else {
-          parent.append(Object.assign(document.createElement('a'), {
+          const link = Object.assign(document.createElement('a'), {
             href: safe, textContent: match[10], rel: 'noopener noreferrer', target: '_blank',
-          }));
+          });
+          link.onclick = externalLinkHandler(safe);
+          parent.append(link);
         }
       } else if (match[12] !== undefined) {
-        parent.append(Object.assign(document.createElement('a'), {
-          href: match[12], textContent: match[12], rel: 'noopener noreferrer', target: '_blank',
-        }));
+        const safe = safeMarkdownHref(match[12]);
+        if (!safe) { parent.append(match[12]); }
+        else {
+          const link = Object.assign(document.createElement('a'), {
+            href: safe, textContent: match[12], rel: 'noopener noreferrer', target: '_blank',
+          });
+          link.onclick = externalLinkHandler(safe);
+          parent.append(link);
+        }
       }
       cursor = match.index + match[0].length;
     }
     if (cursor < text.length) parent.append(text.slice(cursor));
+  }
+
+  // A fenced block with its language label and a copy button, so code in a reply is easy to reuse.
+  function codeBlock(text, lang = '') {
+    const wrap = document.createElement('div');
+    wrap.className = 'code-block';
+    const bar = document.createElement('div');
+    bar.className = 'code-bar';
+    bar.append(Object.assign(document.createElement('span'), { className: 'code-lang', textContent: lang || 'text' }));
+    const copy = Object.assign(document.createElement('button'), { type: 'button', className: 'code-copy', title: '复制代码' });
+    const label = Object.assign(document.createElement('span'), { textContent: '复制' });
+    copy.append(icon('copy'), label);
+    copy.onclick = () => {
+      void copyText(text).then(() => {
+        label.textContent = '已复制';
+        setTimeout(() => { label.textContent = '复制'; }, 1200);
+      }, fail);
+    };
+    bar.append(copy);
+    const pre = document.createElement('pre');
+    pre.append(Object.assign(document.createElement('code'), { textContent: text }));
+    wrap.append(bar, pre);
+    return wrap;
   }
 
   function markdownFragment(text) {
@@ -5369,9 +5962,8 @@
         index += 1;
         const closing = new RegExp('^\\s*' + fence[1]);
         while (index < lines.length && !closing.test(lines[index])) code.push(lines[index++]);
-        const pre = document.createElement('pre');
-        pre.append(Object.assign(document.createElement('code'), { textContent: code.join('\n') }));
-        fragment.append(pre);
+        const lang = fence[2].trim().split(/\s+/)[0].slice(0, 20);
+        fragment.append(codeBlock(code.join('\n'), lang));
         continue;
       }
       if (!line.trim()) { flushParagraph(); flushList(); continue; }
@@ -5497,6 +6089,284 @@
     );
   }
 
+  // File structure: the outline of the open file, listed from the control right of the path.
+  // File structure analysis is pure and content-based, so memoise it per file and content.
+  const outlineCache = new Map();
+
+  // VS Code puts the symbol at the top of the visible area after the file name, with a
+  // dropdown listing the file's outline. The label follows scrolling.
+  let breadcrumbSymbol = { fileKey: '', items: [], label: null };
+
+  function mountOutline(file, text) {
+    const pathNode = filePreview.querySelector('.file-meta .path');
+    breadcrumbSymbol = { fileKey: '', items: [], label: null };
+    if (!pathNode || typeof text !== 'string' || !text || file.kind === 'diff') return;
+    const signature = text.length + '\u0000' + text.slice(0, 64);
+    let symbols = outlineCache.get(file.key);
+    if (!symbols || symbols.signature !== signature) {
+      symbols = { signature, items: window.fileOutline?.analyze(file.path, text) || [] };
+      if (outlineCache.size > 100) outlineCache.delete(outlineCache.keys().next().value);
+      outlineCache.set(file.key, symbols);
+    }
+    if (!symbols.items.length) return;
+    const button = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'crumb crumb-symbol', textContent: '…',
+    });
+    button.title = '文件结构';
+    button.onclick = () => openSymbolMenu(button, file, symbols.items);
+    pathNode.append(Object.assign(document.createElement('span'), { className: 'sep', textContent: '›' }), button);
+    breadcrumbSymbol = { fileKey: file.key, items: symbols.items, label: button };
+    updateBreadcrumbSymbol();
+  }
+
+  const symbolIcons = {
+    '函数': 'symFunc', '类': 'symClass', '接口': 'symClass', '类型': 'symClass', '枚举': 'symClass',
+    '实现': 'symClass', '键': 'symKey', '节': 'symKey', '标题': 'symHeading', '选择器': 'symTag', 'id': 'symTag', '项': 'symKey',
+  };
+
+  // The symbol list in the File view is a collapsible tree, expanded by default like the
+  // Outline in an editor; each parent can be folded and reopened on demand.
+  let symbolTree = null;
+
+  function closeSymbolTree() {
+    if (!symbolTree) return;
+    symbolTree.pop.remove();
+    symbolTree = null;
+    document.removeEventListener('mousedown', symbolTreeOutside, true);
+    document.removeEventListener('keydown', symbolTreeKeys, true);
+  }
+
+  function symbolTreeOutside(event) {
+    if (symbolTree && !symbolTree.pop.contains(event.target)) closeSymbolTree();
+  }
+
+  function symbolTreeKeys(event) {
+    if (!symbolTree) return;
+    if (event.key === 'Escape') { event.preventDefault(); closeSymbolTree(); }
+  }
+
+  function openSymbolMenu(anchor, file, items) {
+    if (symbolTree?.anchor === anchor) { closeSymbolTree(); return; }
+    closeSymbolTree();
+    const pop = document.createElement('div');
+    pop.className = 'symbol-pop';
+    pop.setAttribute('role', 'tree');
+    pop.tabIndex = -1;
+    const heading = Object.assign(document.createElement('div'), {
+      className: 'symbol-head', textContent: file.path.split(/[\/]/).pop() + ' · ' + items.length + ' 项',
+    });
+    const list = document.createElement('div');
+    list.className = 'symbol-list';
+    pop.append(heading, list);
+
+    // Depth-first tree: an item owns the following items with greater depth.
+    const childrenOf = index => items[index + 1] && items[index + 1].depth > items[index].depth;
+    const collapsed = new Set();
+    const currentIndex = items.indexOf(breadcrumbSymbol.current);
+
+    const render = () => {
+      list.replaceChildren();
+      let cut = null; // depth of the nearest folded ancestor
+      items.forEach((symbol, index) => {
+        if (cut !== null && symbol.depth > cut) return;
+        cut = null;
+        const row = document.createElement('div');
+        row.className = 'symbol-row';
+        row.setAttribute('role', 'treeitem');
+        row.dataset.depth = String(symbol.depth);
+        if (index === currentIndex) row.setAttribute('aria-current', 'true');
+        const twisty = document.createElement('button');
+        twisty.type = 'button';
+        twisty.className = 'symbol-twisty';
+        twisty.tabIndex = -1;
+        if (childrenOf(index)) {
+          const open = !collapsed.has(index);
+          twisty.append(icon('right'));
+          twisty.setAttribute('aria-expanded', String(open));
+          twisty.setAttribute('aria-label', open ? '折叠' : '展开');
+          twisty.classList.toggle('open', open);
+          twisty.onclick = event => {
+            event.stopPropagation();
+            if (collapsed.has(index)) collapsed.delete(index);
+            else collapsed.add(index);
+            render();
+          };
+        } else {
+          twisty.classList.add('blank');
+        }
+        for (let level = 0; level < Math.min(symbol.depth, 10); level++) {
+          row.append(Object.assign(document.createElement('span'), { className: 'sym-guide' }));
+        }
+        const label = document.createElement('button');
+        label.type = 'button';
+        label.className = 'symbol-label';
+        label.append(icon(symbolIcons[symbol.kind] || 'symFunc'),
+          Object.assign(document.createElement('span'), { className: 'symbol-name', textContent: symbol.name }));
+        if (symbol.line) label.append(Object.assign(document.createElement('span'), { className: 'symbol-line', textContent: String(symbol.line) }));
+        label.onclick = () => { closeSymbolTree(); jumpToFileLine(file, symbol.line); };
+        row.append(twisty, label);
+        list.append(row);
+        if (collapsed.has(index)) cut = symbol.depth;
+      });
+    };
+    render();
+
+    const box = anchor.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(box.left, innerWidth - 360)) + 'px';
+    pop.style.top = box.bottom + 4 + 'px';
+    document.body.append(pop);
+    symbolTree = { pop, anchor };
+    document.addEventListener('mousedown', symbolTreeOutside, true);
+    document.addEventListener('keydown', symbolTreeKeys, true);
+    // The trigger sits at the top of the editor, so the list opens below it and scrolls inside.
+    const bounds = pop.getBoundingClientRect();
+    if (bounds.bottom > innerHeight - 8) pop.style.top = Math.max(8, innerHeight - bounds.height - 8) + 'px';
+  }
+
+  // The breadcrumb shows the symbol covering the first visible line.
+  let symbolScrollFrame = 0;
+  function updateBreadcrumbSymbol() {
+    const state = breadcrumbSymbol;
+    if (!state.label?.isConnected) return;
+    const first = filePreview.querySelector('.file-code .line');
+    const lineHeight = first?.getBoundingClientRect().height || 21;
+    const line = Math.max(1, Math.floor(filePreview.scrollTop / lineHeight) + 1);
+    let current = null;
+    for (const symbol of state.items) {
+      if (!symbol.line) continue;
+      if (symbol.line > line) break;
+      current = symbol;
+    }
+    const text = current?.name || '…';
+    state.current = current;
+    if (state.label.textContent !== text) state.label.textContent = text;
+    state.label.title = current ? current.name + ' · 第 ' + current.line + ' 行' : '文件结构';
+  }
+
+  filePreview.addEventListener('scroll', () => {
+    if (!breadcrumbSymbol.label || symbolScrollFrame) return;
+    symbolScrollFrame = requestAnimationFrame(() => { symbolScrollFrame = 0; updateBreadcrumbSymbol(); });
+  }, { passive: true });
+
+  function jumpToFileLine(file, line) {
+    const target = Number(line);
+    if (!target) return;
+    const buffer = editorBuffers.get(file.key);
+    if (buffer?.view?.setCursor) {
+      const index = Math.max(0, Math.min(target - 1, buffer.view.lastLine?.() ?? Infinity));
+      buffer.view.setCursor({ line: index, ch: 0 });
+      buffer.view.scrollIntoView({ line: index, ch: 0 }, 80);
+      buffer.view.focus?.();
+      return;
+    }
+    const node = filePreview.querySelector('.file-code .line[data-line="' + target + '"]');
+    if (!node) return;
+    node.scrollIntoView({ block: 'center' });
+    node.dataset.flash = 'true';
+    setTimeout(() => { delete node.dataset.flash; }, 1400);
+  }
+
+  // ---- 富预览：HTML 沙箱、Mermaid 图表、CSV 表格 ----
+  const htmlPreview = new Map();   // file key → showing rendered page instead of source
+  const mermaidSource = new Map(); // file key → showing source instead of the diagram
+
+  function previewFrame(file, data, text, meta, editable, kindLabel) {
+    filePreview.dataset.html = 'true';
+    const frame = Object.assign(document.createElement('iframe'), { className: 'file-frame', sandbox: '' });
+    frame.setAttribute('title', fileBaseName(file.path) + ' 预览');
+    frame.srcdoc = text;
+    filePreview.replaceChildren(meta, frame);
+    setFileStatus(
+      [rootName(file.root), kindLabel, sizeText(data.size)],
+      ['脚本已禁用', editable ? '预览' : '只读'],
+    );
+  }
+
+  function renderHtmlPreview(file, data, text, meta, editable) {
+    previewFrame(file, data, text, meta, editable, 'HTML 预览');
+  }
+
+  let mermaidPromise = null;
+  function loadMermaid() {
+    mermaidPromise ??= new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = '/vendor/mermaid/mermaid.min.js';
+      script.onload = () => resolve(window.mermaid);
+      script.onerror = () => reject(new Error('未能加载 Mermaid 渲染器。'));
+      document.head.append(script);
+    });
+    return mermaidPromise;
+  }
+
+  async function renderMermaidPreview(file, data, text, meta, editable) {
+    filePreview.dataset.html = 'true';
+    const stage = Object.assign(document.createElement('div'), { className: 'file-mermaid' });
+    const status = Object.assign(document.createElement('div'), { className: 'file-mermaid-note', textContent: '正在绘制图表…' });
+    stage.append(status);
+    filePreview.replaceChildren(meta, stage);
+    setFileStatus([rootName(file.root), 'Mermaid', sizeText(data.size)], ['只读']);
+    try {
+      const mermaid = await loadMermaid();
+      const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+      mermaid.initialize({ startOnLoad: false, theme: dark ? 'dark' : 'default', securityLevel: 'strict' });
+      const id = 'mmd-' + Math.random().toString(36).slice(2, 10);
+      const { svg } = await mermaid.render(id, text);
+      if (!stage.isConnected) return;
+      stage.replaceChildren(Object.assign(document.createElement('div'), { className: 'file-mermaid-svg', innerHTML: svg }));
+    } catch (error) {
+      if (!stage.isConnected) return;
+      stage.replaceChildren(previewNote('图表渲染失败：' + (error?.message || error), true));
+    }
+  }
+
+  // Quote-aware CSV/TSV split for one line.
+  function splitDelimited(line, delimiter) {
+    const cells = [];
+    let cell = '';
+    let quoted = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (quoted) {
+        if (ch === '"' && line[i + 1] === '"') { cell += '"'; i++; }
+        else if (ch === '"') quoted = false;
+        else cell += ch;
+      } else if (ch === '"') quoted = true;
+      else if (ch === delimiter) { cells.push(cell); cell = ''; }
+      else cell += ch;
+    }
+    cells.push(cell);
+    return cells;
+  }
+
+  function renderTablePreview(file, data, text, meta, editable, delimiter) {
+    const lines = text.split(/\r?\n/).filter(line => line.length);
+    if (!lines.length) return false;
+    const rows = lines.slice(0, 2000).map(line => splitDelimited(line, delimiter));
+    const columns = Math.min(Math.max(...rows.map(row => row.length)), 40);
+    const table = document.createElement('table');
+    table.className = 'file-table';
+    const head = table.createTHead().insertRow();
+    for (let column = 0; column < columns; column++) {
+      head.append(Object.assign(document.createElement('th'), { textContent: rows[0][column] ?? '' }));
+    }
+    const body = table.createTBody();
+    for (const row of rows.slice(1)) {
+      const tr = body.insertRow();
+      for (let column = 0; column < columns; column++) {
+        tr.append(Object.assign(document.createElement('td'), { textContent: row[column] ?? '' }));
+      }
+    }
+    const stage = Object.assign(document.createElement('div'), { className: 'file-table-wrap' });
+    stage.append(table);
+    filePreview.replaceChildren(meta, stage);
+    if (lines.length > 2000) filePreview.append(previewNote('表格较大，只显示前 2000 行。'));
+    setFileStatus(
+      [rootName(file.root), delimiter === '\t' ? 'TSV' : 'CSV', sizeText(data.size)],
+      [rows.length - 1 + ' 行 × ' + columns + ' 列', editable ? '预览' : '只读'],
+    );
+    return true;
+  }
+
   function renderTextFile(file, data) {
     if (data.mediaUrl) { renderMediaFile(file, data); return; }
     const editable = typeof data.text === 'string' && !data.binary && data.editable !== false;
@@ -5507,6 +6377,19 @@
   // Read-only source view (and the preview half of the 搜索 / 编辑 / 预览
   // toolbar). CodeMirror is reserved for edit mode; here plain lines render
   // search highlights and keep line-based drag/drop working.
+  // Settings are owned by the backend (AgentX/settings.json); the page mirrors them.
+  const appSettings = { notify: true, terminalFontSize: 12, editorWrap: false, terminalOnStart: true };
+
+  async function loadAppSettings() {
+    try {
+      const result = await call('get_settings', {}, 15000);
+      Object.assign(appSettings, result?.settings || {});
+      if (!appSettings.terminalOnStart && terminalVisible) setTerminalVisible(false);
+    } catch { /* defaults are fine */ }
+  }
+
+  const wrapEnabled = file => (fileWrap.has(file.key) ? fileWrap.get(file.key) === true : appSettings.editorWrap);
+
   function renderFilePreview(file, data) {
     delete filePreview.dataset.editor;
     const editable = typeof data.text === 'string' && !data.binary && data.editable !== false;
@@ -5530,27 +6413,69 @@
         { label: '复制内容', run: () => copyText(fileText(file, data)).then(() => tell('已复制文件内容'), fail) },
         {
           label: '自动换行',
-          checked: fileWrap.get(file.key) === true,
+          checked: wrapEnabled(file),
           run: () => {
-            fileWrap.set(file.key, fileWrap.get(file.key) !== true);
+            fileWrap.set(file.key, !wrapEnabled(file));
             renderFileView();
           },
         },
       );
     }
     actions.push('-', { label: '重新读取', run: reload });
+    // Rich previews: JSON is formatted, CSV becomes a table, HTML runs in a sandbox,
+    // SVG images already render, Mermaid diagrams are drawn with the bundled renderer.
+    const ext = String(file.path).toLowerCase().split('.').pop();
+    if (ext === 'html' || ext === 'htm') {
+      actions.unshift({
+        label: htmlPreview.get(file.key) ? '查看源码' : '网页预览',
+        run: () => {
+          if (htmlPreview.get(file.key)) htmlPreview.delete(file.key);
+          else htmlPreview.set(file.key, true);
+          renderFileView();
+        },
+      });
+    }
+    if (ext === 'mmd' || ext === 'mermaid') {
+      actions.unshift({
+        label: mermaidSource.get(file.key) ? '预览图表' : '查看源码',
+        run: () => {
+          if (mermaidSource.get(file.key)) mermaidSource.delete(file.key);
+          else mermaidSource.set(file.key, true);
+          renderFileView();
+        },
+      });
+    }
     const meta = fileMetaRow(file, [fileSizeChip(data), ...toolbar, fileMoreButton(actions)].filter(Boolean));
     if (data.binary) {
       filePreview.replaceChildren(meta, previewNote('这是二进制文件，不支持预览；可以拖进输入框或添加为附件。'));
       setFileStatus([rootName(file.root), '二进制', sizeText(data.size)], ['只读']);
       return;
     }
-    const text = fileText(file, data);
+    let text = fileText(file, data);
+    if (ext === 'html' || ext === 'htm') {
+      if (htmlPreview.get(file.key)) { renderHtmlPreview(file, data, text, meta, editable); return; }
+    }
+    if (ext === 'mmd' || ext === 'mermaid') {
+      if (!mermaidSource.get(file.key)) { renderMermaidPreview(file, data, text, meta, editable); return; }
+    }
+    if (ext === 'csv' || ext === 'tsv') {
+      if (renderTablePreview(file, data, text, meta, editable, ext === 'tsv' ? '\t' : ',')) return;
+    }
+    if ((ext === 'json' || ext === 'jsonc') && !file.line && text.length < 2_000_000) {
+      // Pretty-print parseable JSON so the structure is readable; keep the source when it
+      // does not parse (comments or trailing commas) or when a line jump needs real lines.
+      try {
+        const parsed = JSON.parse(text.replace(/^﻿/, ''));
+        const pretty = JSON.stringify(parsed, null, 2);
+        if (pretty && pretty.length < 4_000_000) text = pretty;
+      } catch { /* leave the source as-is */ }
+    }
     if (markdown) {
       const body = document.createElement('article');
       body.className = 'file-markdown';
       body.append(markdownFragment(text));
       filePreview.replaceChildren(meta, body);
+      mountOutline(file, text);
       if (data.clipped) filePreview.append(previewNote('文件较大，只显示前 400,000 个字符。可以用 @引用 或添加到附件把完整文件交给 agent。'));
       setFileStatus(
         [rootName(file.root), fileLanguage(file.path), sizeText(data.size)],
@@ -5569,23 +6494,53 @@
     const byLine = fileFind.open && fileFind.matches.length
       ? rangesByLine(text, fileFind.matches, fileFind.index)
       : null;
+    // A big file is built in batches so the view appears at once; the finished element is
+    // cached per file, which makes switching between many open tabs instant.
+    const signature = [text.length, text.slice(0, 64), text.slice(-64), wrapEnabled(file),
+      byLine ? fileFind.index + '/' + fileFind.query : ''].join('\u0000');
+    const cachedPreview = byLine ? null : previewCache.get(file.key);
+    if (cachedPreview?.signature === signature) {
+      filePreview.replaceChildren(meta, cachedPreview.node);
+      mountOutline(file, text);
+      setFileStatus(
+        [rootName(file.root), fileLanguage(file.path), sizeText(data.size)],
+        ['UTF-8', data.eol === 'crlf' ? 'CRLF' : 'LF', data.bom ? 'BOM' : '', editable ? '预览' : '只读'],
+      );
+      if (data.clipped) filePreview.append(previewNote('文件较大，只显示前 400,000 个字符。可以用 @引用 或添加到附件把完整文件交给 agent。'));
+      return;
+    }
     const code = document.createElement('pre');
     code.className = 'file-code';
-    code.dataset.wrap = String(fileWrap.get(file.key) === true);
+    code.dataset.wrap = String(wrapEnabled(file));
     const lines = text.split('\n');
-    const fragment = document.createDocumentFragment();
-    for (let index = 0; index < lines.length; index++) {
-      fragment.append(codeLineNode(lines[index], byLine?.get(index), index + 1));
-    }
-    code.append(fragment);
-    filePreview.replaceChildren(meta, code);
-    if (file.kind === 'path' && file.line && !file.jumped) {
-      const target = code.querySelector('.line[data-line="' + Number(file.line) + '"]');
-      if (target) {
-        target.scrollIntoView({ block: 'center' });
-        file.jumped = true;
+    const total = lines.length;
+    let index = 0;
+    const afterRender = () => {
+      // Batches may finish before the element is attached; the jump waits for the attach.
+      if (!code.isConnected) return;
+      if (file.kind === 'path' && file.line && !file.jumped) {
+        const target = code.querySelector('.line[data-line="' + Number(file.line) + '"]');
+        if (target) {
+          target.scrollIntoView({ block: 'center' });
+          file.jumped = true;
+        }
       }
-    }
+    };
+    const appendChunk = () => {
+      const fragment = document.createDocumentFragment();
+      const end = Math.min(index + previewChunk, total);
+      for (; index < end; index++) {
+        fragment.append(codeLineNode(lines[index], byLine?.get(index), index + 1));
+      }
+      code.append(fragment);
+      if (index < total) requestAnimationFrame(appendChunk);
+      else afterRender();
+    };
+    appendChunk();
+    if (!byLine) previewCache.set(file.key, { signature, node: code });
+    filePreview.replaceChildren(meta, code);
+    mountOutline(file, text);
+    if (index >= total) afterRender();
     if (data.clipped) filePreview.append(previewNote('文件较大，只显示前 400,000 个字符。可以用 @引用 或添加到附件把完整文件交给 agent。'));
     setFileStatus(
       [rootName(file.root), fileLanguage(file.path), sizeText(data.size)],
@@ -5714,6 +6669,7 @@
     buffer.ui = { dirtyEl: dirty, banner, area, cursorEl, statusDirty };
     filePreview.dataset.editor = 'true';
     filePreview.replaceChildren(meta, banner, area);
+    mountOutline(file, data.text);
     setFileStatus(
       [rootName(file.root), fileLanguage(file.path), sizeText(data.size)],
       [cursorEl, data.eol === 'crlf' ? 'CRLF' : 'LF', 'UTF-8', data.bom ? 'BOM' : '', statusDirty],
@@ -6085,14 +7041,30 @@
     renderFilesTree();
   }
 
+  // A duplicate or invalid name is reported in the edit row itself, not as a toast.
+  function clearTreeEditError() {
+    if (!treeEdit?.error) return;
+    treeEdit.error = '';
+    const node = document.getElementById('tree-edit-error');
+    if (node) node.remove();
+    const row = document.querySelector('.ftree-edit.has-error');
+    if (row) {
+      row.classList.remove('has-error');
+      const input = row.querySelector('input');
+      input?.removeAttribute('aria-invalid');
+      input?.removeAttribute('aria-describedby');
+    }
+  }
+
   async function finishTreeEdit(rawValue) {
     const edit = treeEdit;
     if (!edit || edit.busy) return;
     const name = String(rawValue ?? edit.value).trim();
     if (!name || name === '.' || name === '..' || /[\\/\0]/.test(name)) {
-      fail(new Error('名称不能为空，也不能包含斜杠。'));
       edit.pristine = false;
+      edit.failed = true;
       edit.wantsFocus = true;
+      edit.error = '名称不能为空，也不能包含斜杠。';
       renderFilesTree();
       return;
     }
@@ -6131,8 +7103,15 @@
     } catch (error) {
       edit.busy = false;
       edit.pristine = false;
+      edit.failed = true;
       edit.wantsFocus = true;
-      fail(error);
+      // Name problems are about the field being edited, so they belong under it.
+      const message = error?.message || String(error || '操作失败');
+      if (/已存在|不存在|无效|不能|超出|不是普通|符号链接|范围/.test(message)) {
+        edit.error = message;
+      } else {
+        fail(error);
+      }
       renderFilesTree();
     }
   }
@@ -6179,6 +7158,8 @@
   }
 
   async function deleteTreeEntry(project, root, entry) {
+    const what = entry.dir ? '文件夹' : '文件';
+    if (!await confirmDialog('删除' + what, `确定要删除 ${entry.path} 吗？此操作不可撤销。`, '删除')) return;
     try {
       await call('delete_project_path', { project, path: entry.path, root });
       closeOpenTabs(project, root, entry.path);
@@ -6222,8 +7203,8 @@
         '-',
       );
     } else {
+      // Opening is a plain click, so there is no "open in File view" entry here.
       items.push(
-        { label: '在 File 视图打开', run: () => openFileTab(entry.path, root) },
         { label: '插入文件路径', run: () => insertFileReference(project, root, entry.path) },
         { label: '添加到附件', run: () => void addProjectAttachment(project, entry.path, root) },
         { label: '查看 Git 差异', run: () => openDiffTab(entry.path, root) },
@@ -6232,7 +7213,7 @@
     }
     items.push(
       { label: '重命名', run: () => startTreeRename(project, root, entry) },
-      { label: '删除', danger: true, confirm: '再点一次确认删除', run: () => void deleteTreeEntry(project, root, entry) },
+      { label: '删除', danger: true, run: () => void deleteTreeEntry(project, root, entry) },
       '-',
       copyPathItem(project, root, entry.path, false),
       copyPathItem(project, root, entry.path, true),
@@ -6277,12 +7258,16 @@
     const input = Object.assign(document.createElement('input'), { type: 'text', spellcheck: false });
     input.value = edit.value;
     input.setAttribute('aria-label', edit.mode === 'rename' ? '新名称' : edit.mode === 'folder' ? '新建文件夹名称' : '新建文件名称');
+    if (edit.error) {
+      input.setAttribute('aria-invalid', 'true');
+      input.setAttribute('aria-describedby', 'tree-edit-error');
+    }
     const remember = () => {
       if (treeEdit !== edit) return;
       edit.value = input.value;
       edit.caret = input.selectionStart ?? input.value.length;
     };
-    input.oninput = () => { remember(); edit.pristine = false; };
+    input.oninput = () => { remember(); edit.pristine = false; edit.failed = false; clearTreeEditError(); };
     input.onkeydown = event => {
       if (event.isComposing) return;
       if (event.key === 'Enter') {
@@ -6299,9 +7284,31 @@
       if (treeEdit !== edit || treeEditRendering) return;
       remember();
       edit.wantsFocus = false;
+      // Clicking elsewhere abandons an unfinished new entry, like a desktop file manager.
+      // A rename keeps its current name, so an empty box still means "leave it alone".
+      if (edit.mode !== 'rename' && !input.value.trim()) {
+        cancelTreeEdit();
+        return;
+      }
+      // After a failed create (a duplicate name, say) the same value must not resubmit:
+      // leaving the field is the user giving up, not another attempt.
+      if (edit.failed && input.value === edit.value) {
+        cancelTreeEdit();
+        return;
+      }
       void finishTreeEdit(input.value);
     };
     row.append(input);
+    if (edit.error) {
+      // Inline, under the field being edited, the way an editor's rename box reports a duplicate name.
+      const message = Object.assign(document.createElement('div'), {
+        className: 'ftree-edit-error', id: 'tree-edit-error', role: 'alert', textContent: edit.error,
+      });
+      message.style.paddingInlineStart = (6 + depth * 13 + 20) + 'px';
+      message.style.paddingBlock = '1px 0 2px';
+      row.append(message);
+      row.classList.add('has-error');
+    }
     requestAnimationFrame(() => {
       if (treeEdit !== edit || !edit.wantsFocus || !row.isConnected) return;
       input.focus();
@@ -6345,6 +7352,8 @@
     row.className = 'ftree-row';
     row.style.paddingInlineStart = (6 + depth * 13) + 'px';
     row.dataset.dir = String(entry.dir);
+    row.dataset.depth = String(depth);
+    row.dataset.path = entry.path;
     row.dataset.root = root;
     row.draggable = !entry.dir;
     row.title = entry.path;
@@ -6355,7 +7364,7 @@
       row.setAttribute('aria-expanded', String(expandedFor(project, root).has(entry.path)));
       row.setAttribute('aria-level', String(depth + 1));
     }
-    row.append(icon(entry.dir ? 'folder' : 'file'),
+    row.append(entry.dir ? icon('folder') : fileIcon(entry.name),
       Object.assign(document.createElement('span'), { className: 'ftree-name', textContent: entry.name }));
     const gitEntry = gitTreeCache.get(rootKey(project, root));
     if (!entry.dir && gitEntry?.map?.has(entry.path)) {
@@ -6594,13 +7603,15 @@
     const label = options.label ?? item.name;
     const slash = label.lastIndexOf('/');
     button.append(
-      Object.assign(document.createElement('span'), { className: 'git-letter ' + statusClass(item.letter), textContent: item.letter }),
+      fileIcon(item.name),
       Object.assign(document.createElement('span'), {
         className: 'git-path',
         title: item.name,
       }),
+      // The status letter sits at the right edge, as in the VS Code Source Control view.
+      Object.assign(document.createElement('span'), { className: 'git-letter ' + statusClass(item.letter), textContent: item.letter }),
     );
-    const path = button.lastChild;
+    const path = button.children[1];
     if (slash > 0) {
       path.append(Object.assign(document.createElement('span'), { className: 'git-dir', textContent: label.slice(0, slash + 1) }));
       path.append(label.slice(slash + 1));
@@ -7002,6 +8013,54 @@
       : '运行中';
   }
 
+  // Multi-select and reordering for terminal tabs.
+  const selectedTerminals = new Set();
+  let terminalAnchor = '';
+
+  function toggleTerminalSelection(id) {
+    if (selectedTerminals.has(id)) selectedTerminals.delete(id);
+    else { selectedTerminals.add(id); terminalAnchor = id; }
+    renderTerminalTabs();
+  }
+
+  function selectTerminalRange(id) {
+    const ids = terminalTabs.map(tab => tab.id);
+    const from = ids.indexOf(terminalAnchor || activeTerminalId);
+    const to = ids.indexOf(id);
+    if (from < 0 || to < 0) return;
+    selectedTerminals.clear();
+    for (const value of ids.slice(Math.min(from, to), Math.max(from, to) + 1)) selectedTerminals.add(value);
+    renderTerminalTabs();
+  }
+
+  function moveTerminalTab(tab, delta) {
+    const index = terminalTabs.indexOf(tab);
+    const next = index + delta;
+    if (index < 0 || next < 0 || next >= terminalTabs.length) return;
+    const [moved] = terminalTabs.splice(index, 1);
+    terminalTabs.splice(next, 0, moved);
+    activeTerminalId = tab.id;
+    renderTerminalTabs();
+    if (typeof saveLayout === 'function') saveLayout();
+  }
+
+  function reorderTerminalTab(fromId, toId, after = false) {
+    const from = terminalTabs.findIndex(tab => tab.id === fromId);
+    if (from < 0) return;
+    const [moved] = terminalTabs.splice(from, 1);
+    let to = terminalTabs.findIndex(tab => tab.id === toId);
+    if (to < 0) { terminalTabs.splice(Math.min(from, terminalTabs.length), 0, moved); renderTerminalTabs(); return; }
+    if (after) to += 1;
+    terminalTabs.splice(to, 0, moved);
+    renderTerminalTabs();
+  }
+
+  async function closeSelectedTerminals() {
+    const ids = [...selectedTerminals];
+    selectedTerminals.clear();
+    for (const id of ids) await closeTerminalTab(id);
+  }
+
   function renderTerminalTabs() {
     // Keep the strip's horizontal position, then make sure the active tab is
     // visible. With many terminals the tabs scroll horizontally; without this
@@ -7011,6 +8070,7 @@
     for (const tab of terminalTabs) {
       const item = document.createElement('div');
       item.className = 'term-tab';
+      item.dataset.tabId = tab.id;
       item.setAttribute('role', 'tab');
       item.setAttribute('aria-selected', String(tab.id === activeTerminalId));
       item.tabIndex = tab.id === activeTerminalId ? 0 : -1;
@@ -7030,7 +8090,44 @@
       close.append(icon('close'));
       close.onclick = event => { event.stopPropagation(); void closeTerminalTab(tab.id); };
       item.append(label, root, close);
-      item.onclick = () => activateTerminal(tab.id);
+      // Same drag pattern as the file tabs: HTML5 drag with a private type, drop before/after.
+      item.draggable = true;
+      item.ondragstart = event => {
+        event.dataTransfer.effectAllowed = 'move';
+        event.dataTransfer.setData('application/x-agentx-tab', tab.id);
+        event.dataTransfer.setData('text/plain', tab.id);
+        item.classList.add('dragging');
+      };
+      item.ondragover = event => {
+        if (![...(event.dataTransfer?.types || [])].includes('application/x-agentx-tab')) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = 'move';
+        const box = item.getBoundingClientRect();
+        item.dataset.drop = event.clientX > box.left + box.width / 2 ? 'after' : 'before';
+      };
+      item.ondragleave = () => { delete item.dataset.drop; };
+      item.ondrop = event => {
+        delete item.dataset.drop;
+        const from = event.dataTransfer?.getData('application/x-agentx-tab');
+        if (!from) return;
+        event.preventDefault();
+        const box = item.getBoundingClientRect();
+        reorderTerminalTab(from, tab.id, event.clientX > box.left + box.width / 2);
+      };
+      item.ondragend = () => {
+        item.classList.remove('dragging');
+        for (const node of terminalTabsEl.children) delete node.dataset.drop;
+      };
+      item.onclick = event => {
+        if (event.ctrlKey || event.metaKey) { event.preventDefault(); toggleTerminalSelection(tab.id); return; }
+        if (event.shiftKey) { event.preventDefault(); selectTerminalRange(tab.id); return; }
+        selectedTerminals.clear();
+        activateTerminal(tab.id);
+      };
+      if (selectedTerminals.has(tab.id)) {
+        item.classList.add('selected');
+        item.setAttribute('aria-selected', 'true');
+      }
       item.oncontextmenu = event => {
         event.preventDefault();
         openTerminalTabMenu(tab, event);
@@ -7039,6 +8136,11 @@
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           activateTerminal(tab.id);
+          return;
+        }
+        if (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+          event.preventDefault();
+          moveTerminalTab(tab, event.key === 'ArrowLeft' ? -1 : 1);
         }
       };
       terminalTabsEl.append(item);
@@ -7096,13 +8198,90 @@
     return { text, offset };
   }
 
+  // A bare path typed at the prompt is not something the shell should run: Windows would
+  // hand it to the file association (Excel for a .csv, Windows Script Host for a .js) and
+  // the prompt looks stuck afterwards. Real executables still run normally.
+  const typedExecutable = /\.(exe|com|bat|cmd|msi)$/i;
+
+  function typedBarePath(line) {
+    let text = String(line || '').trim();
+    if (!text || text.length > 4000) return '';
+    if (/^["'][^"']*["']$/.test(text)) text = text.slice(1, -1).trim();
+    if (!text || /\s/.test(text) || text.includes('://')) return '';
+    if (text.startsWith('-') || text.includes('=') || text.startsWith('&') || text.startsWith('.')) return '';
+    const absolute = /^(?:[A-Za-z]:[\\/]|[\\/]|~[\\/])/.test(text);
+    const hasExtension = /[^\\/]\.[A-Za-z][A-Za-z0-9_-]*$/.test(text);
+    if (!absolute && !hasExtension) return '';
+    if (typedExecutable.test(text)) return '';
+    return text;
+  }
+
+  // Track what was typed so Enter can be judged; anything that moves the cursor
+  // (Tab completion, arrows, history) makes the line unknown and the shell gets it as-is.
+  function trackTypedInput(tab, data) {
+    let line = tab.typedLine || '';
+    let known = tab.typedKnown !== false;
+    for (const ch of String(data).replace(/\x1b\[20[01]~/g, '')) {
+      if (ch === '\r' || ch === '\n') { line = ''; known = true; continue; }
+      if (ch === '\x7f' || ch === '\b') { line = line.slice(0, -1); continue; }
+      if (ch === '\x03' || ch === '\x15') { line = ''; continue; }
+      if (ch === '\t' || ch === '\x1b') { known = false; line = ''; continue; }
+      if (ch < ' ') continue;
+      if (known) line += ch;
+    }
+    tab.typedLine = line;
+    tab.typedKnown = known;
+  }
+
+  // Replaces the typed path with a comment naming it, then submits. The path stays in the
+  // scrollback; neither PowerShell nor POSIX shells run anything after a leading #.
+  function submitAsComment(tab, line) {
+    const erase = '\x7f'.repeat(Math.min(line.length, 4000));
+    tab.typedLine = '';
+    tab.typedKnown = true;
+    void sendTerminalData(tab, erase + '# ' + line + '\r');
+  }
+
+  async function interceptTypedPath(tab, line) {
+    const candidate = typedBarePath(line);
+    if (!candidate) return false;
+    try {
+      const result = await resolveTerminalPath(tab, candidate);
+      if (!result?.absolute) return false;
+      submitAsComment(tab, line);
+      return true;
+    } catch (error) {
+      // A path that does not exist is left to the shell so it can report the error.
+      if (/找不到这个文件/.test(error?.message || '')) return false;
+      // Any other failure must not let Windows hand the path to an editor: keep it visible and inert.
+      submitAsComment(tab, line);
+      return true;
+    }
+  }
+
+  // Repeated Ctrl+clicks on the same printed path should not pay a round trip each time.
+  const terminalPathCache = new Map();
+
+  async function resolveTerminalPath(tab, text) {
+    const project = tab?.project || fileProject();
+    const key = [project, tab?.root || 'local', tab?.cwd || '', text].join('\u0000');
+    const hit = terminalPathCache.get(key);
+    if (hit && Date.now() - hit.at < 30000) return hit.result;
+    const result = await call('resolve_terminal_path', {
+      project, root: tab?.root, cwd: tab?.cwd || '', text,
+    }, 15000);
+    if (result?.absolute) {
+      terminalPathCache.set(key, { at: Date.now(), result });
+      if (terminalPathCache.size > 200) terminalPathCache.delete(terminalPathCache.keys().next().value);
+    }
+    return result;
+  }
+
   async function openTerminalPath(tab, text) {
     const project = tab?.project || fileProject();
     if (!project) { toast('请先选择一个项目。', true); return; }
     try {
-      const result = await call('resolve_terminal_path', {
-        project, root: tab.root, cwd: tab.cwd || '', text,
-      }, 20000);
+      const result = await resolveTerminalPath(tab, text);
       openPathTab(result);
     } catch (error) {
       toast(error.message, true);
@@ -7159,6 +8338,13 @@
               if (!event || (!event.ctrlKey && !event.metaKey)) return;
               void openTerminalPath(tab, candidate.text);
             },
+            // Hovering shows the hint xterm would otherwise leave to a generic tooltip.
+            hover(event, text) {
+              if (tab.el) tab.el.title = 'Ctrl+单击在 File 视图打开：' + text;
+            },
+            leave() {
+              if (tab.el) tab.el.title = '';
+            },
           });
         }
         callback(links.length ? links : undefined);
@@ -7176,7 +8362,7 @@
       convertEol: false,
       cursorBlink: true,
       fontFamily: 'Consolas, "Cascadia Mono", "SFMono-Regular", Menlo, monospace',
-      fontSize: 12.5,
+      fontSize: Number(appSettings.terminalFontSize) || 12,
       lineHeight: 1.25,
       scrollback: 5000,
       theme: terminalTheme(),
@@ -7203,6 +8389,17 @@
       if (typeof term.paste === 'function') term.paste(text);
       else queueTerminalInput(tab, text);
       term.focus();
+    });
+    // Right-click pastes, the way a terminal on Windows usually behaves.
+    el.addEventListener('contextmenu', event => {
+      event.preventDefault();
+      if (tab.closed || tab.loading) return;
+      navigator.clipboard.readText().then(text => {
+        if (!text) return;
+        if (typeof term.paste === 'function') term.paste(text);
+        else queueTerminalInput(tab, text);
+        term.focus();
+      }).catch(() => toast('无法读取剪贴板。', true));
     });
     // Ctrl/Cmd+C copies a selection; with no selection it passes through as SIGINT.
     // Ctrl/Cmd+V is left to the browser's native paste event (captured below)
@@ -7233,16 +8430,24 @@
     tab.el = el;
   }
 
+  function sendTerminalData(tab, data) {
+    if (!data || tab.closed || tab.loading) return Promise.resolve();
+    return call('terminal_input', { id: tab.id, data }, 20000).catch(error => {
+      if (/已关闭|已结束|不存在/.test(error.message)) markTerminalClosed(tab);
+      else tab.term?.write('\r\n\x1b[31m[' + error.message + ']\x1b[0m\r\n');
+    });
+  }
+
   function queueTerminalInput(tab, data) {
     if (!data || tab.closed || tab.loading) return;
+    const chunk = String(data);
     tab.sendQueue = (tab.sendQueue || Promise.resolve()).then(async () => {
       if (tab.closed || tab.loading) return;
-      try {
-        await call('terminal_input', { id: tab.id, data }, 20000);
-      } catch (error) {
-        if (/已关闭|已结束|不存在/.test(error.message)) markTerminalClosed(tab);
-        else tab.term?.write('\r\n\x1b[31m[' + error.message + ']\x1b[0m\r\n');
+      if ((chunk === '\r' || chunk === '\n') && tab.typedKnown !== false && (tab.typedLine || '').trim()) {
+        if (await interceptTypedPath(tab, tab.typedLine)) return;
       }
+      trackTypedInput(tab, chunk);
+      await sendTerminalData(tab, chunk);
     });
   }
 
@@ -7533,6 +8738,9 @@
       for (const item of [...items]) void closeTerminalTab(item.id);
     };
     openMenu({ x: event.clientX, y: event.clientY }, [
+      ...(selectedTerminals.size > 1
+        ? [{ label: '关闭选中的 ' + selectedTerminals.size + ' 个终端', danger: true, run: () => void closeSelectedTerminals() }, '-']
+        : []),
       { label: '关闭当前标签', run: () => void closeTerminalTab(tab.id) },
       { label: '关闭其他标签', hint: terminalTabs.length > 1 ? String(terminalTabs.length - 1) : '', disabled: !left.length && !right.length, run: () => closeMany([...left, ...right]) },
       '-',
@@ -7584,15 +8792,7 @@
     node.dataset.error = String(Boolean(error));
   }
 
-  function setRemoteKind(kind) {
-    for (const radio of document.querySelectorAll('input[name="remote-kind"]')) radio.checked = radio.value === kind;
-    $('remote-dialog').dataset.kind = kind;
-  }
-
   function fillRemoteForm(remote) {
-    const kind = remote?.kind === 'manual' ? 'manual' : 'alias';
-    setRemoteKind(kind);
-    $('remote-alias').value = remote?.alias || '';
     $('remote-host').value = remote?.host || '';
     $('remote-user').value = remote?.user || '';
     $('remote-port').value = remote?.port && remote.port !== 22 ? String(remote.port) : '';
@@ -7609,19 +8809,13 @@
   }
 
   function connectionFromForm() {
-    const kind = document.querySelector('input[name="remote-kind"]:checked')?.value === 'manual' ? 'manual' : 'alias';
-    if (kind === 'alias') {
-      const alias = $('remote-alias').value.trim();
-      if (!alias) throw new Error('请填写 SSH 别名。');
-      return { kind, alias };
-    }
     const host = $('remote-host').value.trim();
     if (!host) throw new Error('请填写远程主机。');
     const user = $('remote-user').value.trim();
     const port = $('remote-port').value.trim();
     const identityFile = $('remote-key').value.trim();
     return {
-      kind, host,
+      kind: 'manual', host,
       ...(user ? { user } : {}),
       ...(port ? { port: Number(port) } : {}),
       ...(identityFile ? { identityFile } : {}),
@@ -7632,13 +8826,10 @@
   let sshProfiles = [];
 
   function sshProfileTarget(profile) {
-    return profile.kind === 'alias'
-      ? profile.alias + (profile.hint && profile.hint !== profile.alias ? '（' + profile.hint + '）' : '')
-      : (profile.user ? profile.user + '@' : '') + profile.host + (profile.port && profile.port !== 22 ? ':' + profile.port : '');
+    return (profile.user ? profile.user + '@' : '') + profile.host + (profile.port && profile.port !== 22 ? ':' + profile.port : '');
   }
 
   function sshCommandFor(profile) {
-    if (profile.kind === 'alias') return 'ssh ' + profile.alias;
     const parts = ['ssh'];
     if (profile.user) parts.push(profile.user + '@' + profile.host);
     else parts.push(profile.host);
@@ -7705,39 +8896,58 @@
   function renderSshGlobalProfiles() {
     const list = $('ssh-list');
     if (!sshProfiles.length) {
-      list.replaceChildren(Object.assign(document.createElement('div'), {
-        className: 'ssh-empty',
-        textContent: '还没有 SSH 配置。粘贴一条命令保存后会出现在这里。',
-      }));
+      const empty = document.createElement('div');
+      empty.className = 'ssh-empty';
+      empty.append(
+        Object.assign(document.createElement('p'), { textContent: '还没有 SSH 目标。' }),
+        Object.assign(document.createElement('button'), {
+          type: 'button', textContent: '添加 SSH 目标…',
+          onclick: () => showSshForm(null),
+        }),
+      );
+      list.replaceChildren(empty);
       return;
     }
     list.replaceChildren(...sshProfiles.map(profile => {
       const item = Object.assign(document.createElement('div'), { className: 'ssh-item' });
-      const main = Object.assign(document.createElement('div'), { className: 'ssh-item-main' });
-      const name = Object.assign(document.createElement('strong'), {
-        textContent: profile.name,
-        title: profile.source === 'config' ? '来自 ~/.ssh/config' : '应用内保存的配置',
+      const main = Object.assign(document.createElement('button'), {
+        type: 'button', className: 'ssh-item-main', title: '绑定到当前项目',
       });
-      const target = Object.assign(document.createElement('small'), {
-        textContent: (profile.source === 'config' ? '~/.ssh/config · ' : '') + sshProfileTarget(profile),
-        title: sshCommandFor(profile),
-      });
-      main.append(name, target);
+      main.append(
+        Object.assign(document.createElement('span'), { className: 'ssh-item-icon' }),
+        Object.assign(document.createElement('span'), { className: 'ssh-item-text' },
+          Object.assign(document.createElement('strong'), { textContent: profile.name }),
+          Object.assign(document.createElement('small'), { textContent: sshProfileTarget(profile) })),
+      );
+      main.firstElementChild.append(icon('ssh'));
+      main.onclick = () => void useSshProfile(profile);
+
       const actions = Object.assign(document.createElement('div'), { className: 'ssh-item-actions' });
-      const use = Object.assign(document.createElement('button'), { type: 'button', textContent: '项目…', title: '填入当前项目的远程目录设置' });
-      use.onclick = () => void useSshProfile(profile);
-      const copy = Object.assign(document.createElement('button'), { type: 'button', textContent: '复制', title: '复制 SSH 命令' });
-      copy.onclick = () => copyText(sshCommandFor(profile)).then(() => sshFeedback(''), error => sshFeedback(error.message, true));
-      actions.append(use, copy);
-      if (profile.source === 'saved') {
-        const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: '删除', title: '删除这个全局配置' });
-        remove.dataset.action = 'delete';
-        remove.onclick = () => void deleteSshProfile(profile);
-        actions.append(remove);
-      }
+      const edit = Object.assign(document.createElement('button'), { type: 'button', textContent: '编辑', title: '编辑这个目标' });
+      edit.onclick = () => showSshForm(profile);
+      const test = Object.assign(document.createElement('button'), { type: 'button', textContent: '测试', title: '测试连接' });
+      test.onclick = () => void testSshProfile(profile);
+      const remove = Object.assign(document.createElement('button'), { type: 'button', textContent: '删除', title: '删除这个目标' });
+      remove.dataset.action = 'delete';
+      remove.onclick = () => void deleteSshProfile(profile);
+      actions.append(test, edit, remove);
       item.append(main, actions);
       return item;
     }));
+  }
+
+  function showSshForm(profile) {
+    const form = $('ssh-form');
+    $('ssh-form-title').textContent = profile ? '编辑 SSH 目标' : '添加 SSH 目标';
+    resetSshForm();
+    if (profile) editSshProfile(profile);
+    form.hidden = false;
+    $('ssh-host').focus();
+  }
+
+  function hideSshForm() {
+    $('ssh-form').hidden = true;
+    resetSshForm();
   }
 
   async function useSshProfile(profile) {
@@ -7753,7 +8963,8 @@
   }
 
   async function deleteSshProfile(profile) {
-    if (profile.source !== 'saved') return;
+    if (!profile) return;
+    if (editingSshId === profile.id) resetSshForm();
     try {
       const result = await call('delete_ssh_profile', { id: profile.id }, 15000);
       sshProfiles = Array.isArray(result?.profiles) ? result.profiles : [];
@@ -7769,7 +8980,7 @@
     const placeholder = Object.assign(document.createElement('option'), { value: '', textContent: sshProfiles.length ? '选择已保存的配置…' : '还没有全局配置' });
     select.replaceChildren(placeholder, ...sshProfiles.map(profile => Object.assign(document.createElement('option'), {
       value: profile.id,
-      textContent: (profile.source === 'config' ? '~/.ssh/config · ' : '') + profile.name + ' — ' + sshProfileTarget(profile),
+      textContent: profile.name + ' — ' + sshProfileTarget(profile),
     })));
     if (sshProfiles.some(profile => profile.id === previous)) select.value = previous;
     updateSshProfileDelete();
@@ -7779,18 +8990,22 @@
   function updateSshProfileDelete() {
     const profile = sshProfiles.find(item => item.id === $('remote-profile').value);
     const button = $('remote-profile-delete');
-    button.disabled = !profile || profile.source !== 'saved';
+    button.disabled = !profile || profile.source !== 'app';
     button.textContent = '删除';
     delete button.dataset.armed;
-    button.title = profile && profile.source !== 'saved'
-      ? '来自 ~/.ssh/config 的配置不需要删除'
-      : '删除选中的全局配置';
+    button.title = '删除选中的配置';
   }
 
   async function loadSshProfiles() {
     try {
       const result = await call('list_ssh_profiles', {}, 15000);
       sshProfiles = Array.isArray(result?.profiles) ? result.profiles : [];
+      if (!sshProfiles.length) hideSshForm();
+      if (result?.store) {
+        const node = $('ssh-store');
+        node.textContent = result.store;
+        node.title = result.store;
+      }
     } catch {
       sshProfiles = [];
     }
@@ -7837,7 +9052,7 @@
 
   async function deleteSshProfileById() {
     const profile = sshProfiles.find(item => item.id === $('remote-profile').value);
-    if (!profile || profile.source !== 'saved') return;
+    if (!profile || profile.source !== 'app') return;
     const button = $('remote-profile-delete');
     if (!button.dataset.armed) {
       button.dataset.armed = 'true';
@@ -7863,6 +9078,37 @@
     const remote = remoteInfo.get(remoteDialogProject)?.remote;
     button.disabled = !remote;
     if (!remote) { button.textContent = '解除绑定'; delete button.dataset.armed; }
+  }
+
+  // Right-click a project → 远程目录 shows the saved SSH connections first; picking one
+  // opens the same editable form with its fields filled in.
+  async function openRemoteChooser(project, anchor) {
+    await loadSshProfiles();
+    const items = [];
+    if (sshProfiles.length) {
+      for (const profile of sshProfiles) {
+        items.push({
+          label: profile.name,
+          hint: sshProfileTarget(profile),
+          run: () => void (async () => {
+            await openRemoteDialog(project);
+            const select = $('remote-profile');
+            if ([...select.options].some(option => option.value === profile.id)) {
+              select.value = profile.id;
+              applySshProfile(profile.id);
+            }
+          })(),
+        });
+      }
+      items.push('-');
+    } else {
+      items.push({ label: '还没有保存的 SSH 配置', disabled: true });
+    }
+    items.push(
+      { label: '手动填写…', run: () => void openRemoteDialog(project) },
+      { label: '管理 SSH 配置…', run: () => selectLeftPanel('ssh') },
+    );
+    openMenu(anchor, items);
   }
 
   async function openRemoteDialog(project = fileProject()) {
@@ -8032,6 +9278,63 @@
   };
   $('files-new-file').onclick = () => startTreeEdit('file', fileRoot, '');
   $('files-new-folder').onclick = () => startTreeEdit('folder', fileRoot, '');
+
+  // Keyboard navigation in the tree, the way the VS Code Explorer works:
+  // ↑/↓ move, → expands or steps into a folder, ← collapses or steps out,
+  // Enter opens a file, F2 renames, Delete removes.
+  function treeRows() { return [...$('files-tree').querySelectorAll('.ftree-row[data-path]')]; }
+
+  function focusTreeRow(row) {
+    if (!row) return;
+    for (const item of treeRows()) item.setAttribute('tabindex', item === row ? '0' : '-1');
+    row.focus();
+  }
+
+  $('files-tree').addEventListener('keydown', event => {
+    if (event.isComposing || treeEdit) return;
+    const row = event.target instanceof Element ? event.target.closest('.ftree-row') : null;
+    if (!row) return;
+    const rows = treeRows();
+    const index = rows.indexOf(row);
+    const isDir = row.dataset.dir === 'true';
+    const project = fileProject();
+    if (!project) return;
+    const root = row.dataset.root;
+    const path = row.dataset.path || '';
+    const depth = Number(row.dataset.depth || 0);
+
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      focusTreeRow(rows[Math.min(index + 1, rows.length - 1)]);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      focusTreeRow(rows[Math.max(index - 1, 0)]);
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      if (!isDir) return;
+      if (!expandedFor(project, root).has(path)) void toggleTreeDir(project, root, path);
+      else focusTreeRow(rows[index + 1] && Number(rows[index + 1].dataset.depth) > depth ? rows[index + 1] : row);
+    } else if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      if (isDir && expandedFor(project, root).has(path)) { void toggleTreeDir(project, root, path); return; }
+      for (let i = index - 1; i >= 0; i--) {
+        if (Number(rows[i].dataset.depth) < depth) { focusTreeRow(rows[i]); return; }
+      }
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      if (isDir) void toggleTreeDir(project, root, path);
+      else openFileTab(path, root);
+    } else if (event.key === 'F2') {
+      event.preventDefault();
+      const entry = { path, dir: isDir, name: path.split('/').filter(Boolean).at(-1) || '' };
+      if (path) startTreeRename(project, root, entry);
+    } else if (event.key === 'Delete' && path) {
+      event.preventDefault();
+      const entry = { path, dir: isDir, name: path.split('/').filter(Boolean).at(-1) || '' };
+      // Deleting is destructive, so it asks first instead of following the key press directly.
+      openMenu(row, [{ label: '删除 ' + (entry.name || path), danger: true, confirm: '再点一次确认删除', run: () => void deleteTreeEntry(project, root, entry) }]);
+    }
+  });
   terminalToggle.onclick = () => setTerminalVisible(!terminalVisible);
   terminalTabsEl.addEventListener('scroll', updateTerminalScrollHint, { passive: true });
   $('term-close').onclick = () => setTerminalVisible(false);
@@ -8066,36 +9369,274 @@
   // 远程目录绑定
   $('remote-close').onclick = () => $('remote-dialog').close();
   $('remote-dialog').addEventListener('close', () => { remoteStatus(''); });
-  for (const radio of document.querySelectorAll('input[name="remote-kind"]')) {
-    radio.onchange = () => { if (radio.checked) setRemoteKind(radio.value); };
+
+// ---- 设置：按分类独立保存，可搜索，可恢复默认 ----
+  const settingsDialog = $('settings-dialog');
+  const SETTINGS_DEFAULTS = { notify: true, terminalOnStart: true, editorWrap: false, terminalFontSize: 12, clipboardLimit: 10 };
+  const settingsDirty = new Set();
+
+  function settingsSectionState(section, text = '', error = false) {
+    const node = document.querySelector('.settings-state[data-state="' + section + '"]');
+    if (!node) return;
+    node.textContent = text;
+    node.dataset.error = String(Boolean(error));
   }
-  $('ssh-refresh').append(icon('refresh'));
+
+  function markSettingsDirty(section) {
+    settingsDirty.add(section);
+    settingsSectionState(section, '未保存');
+    const button = document.querySelector('button[data-save="' + section + '"]');
+    if (button) button.disabled = false;
+  }
+
+  function settingsSectionValues(section) {
+    if (section === 'general') {
+      return { notify: $('setting-notify').checked, terminalOnStart: $('setting-terminal-start').checked };
+    }
+    if (section === 'editor') return { editorWrap: $('setting-wrap').checked };
+    if (section === 'terminal') return { terminalFontSize: Number($('setting-terminal-font').value) || 12 };
+    if (section === 'data') return { clipboardLimit: Number($('setting-clip-limit').value) || SETTINGS_DEFAULTS.clipboardLimit };
+    return {};
+  }
+
+  function settingsFillInputs(section, values) {
+    if (section === 'general') {
+      $('setting-notify').checked = values.notify !== false;
+      $('setting-terminal-start').checked = values.terminalOnStart !== false;
+    } else if (section === 'editor') {
+      $('setting-wrap').checked = values.editorWrap === true;
+    } else if (section === 'terminal') {
+      $('setting-terminal-font').value = String(values.terminalFontSize || 12);
+    } else if (section === 'data') {
+      $('setting-clip-limit').value = String(values.clipboardLimit || 10);
+    }
+  }
+
+  function resetSettingsSection(section) {
+    settingsFillInputs(section, SETTINGS_DEFAULTS);
+    markSettingsDirty(section);
+  }
+
+  function applySettingsSection(section) {
+    if (section === 'general') {
+      if (!appSettings.terminalOnStart && terminalVisible) setTerminalVisible(false);
+    } else if (section === 'editor') {
+      renderFileView();
+    } else if (section === 'terminal') {
+      for (const tab of terminalTabs) if (tab.term) tab.term.options.fontSize = appSettings.terminalFontSize;
+      requestAnimationFrame(fitActiveTerminal);
+    }
+  }
+
+  async function saveSettingsSection(section) {
+    const button = document.querySelector('button[data-save="' + section + '"]');
+    if (button) button.disabled = true;
+    settingsSectionState(section, '正在保存…');
+    try {
+      const values = settingsSectionValues(section);
+      if (section === 'data') {
+        const limit = values.clipboardLimit;
+        if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error('剪贴板历史上限需要在 1 到 100 之间。');
+        const result = await call('set_clipboard_limit', { limit }, 15000);
+        clipboardLimit = Number(result?.limit) || limit;
+      } else {
+        const result = await call('set_settings', { settings: values }, 15000);
+        Object.assign(appSettings, result?.settings || values);
+      }
+      settingsDirty.delete(section);
+      settingsSectionState(section, '已保存');
+      setTimeout(() => { if (!settingsDirty.has(section)) settingsSectionState(section, ''); }, 1800);
+      applySettingsSection(section);
+    } catch (error) {
+      settingsSectionState(section, error.message, true);
+      if (button) button.disabled = false;
+    }
+  }
+
+  // Search filters rows and hides categories that no longer match.
+  function filterSettings(query) {
+    const term = String(query || '').trim().toLowerCase();
+    for (const section of document.querySelectorAll('.settings-section')) {
+      let visible = 0;
+      for (const row of section.querySelectorAll('.settings-row')) {
+        const haystack = (row.textContent + ' ' + (row.dataset.keywords || '')).toLowerCase();
+        const match = !term || haystack.includes(term);
+        row.hidden = !match;
+        if (match) visible++;
+      }
+      section.hidden = term ? visible === 0 : false;
+      const nav = document.querySelector('.settings-nav button[data-section-target="' + section.dataset.section + '"]');
+      if (nav) nav.hidden = term ? visible === 0 : false;
+    }
+  }
+
+  function settingsNavTo(section) {
+    for (const button of document.querySelectorAll('.settings-nav button[data-section-target]')) {
+      button.setAttribute('aria-current', String(button.dataset.sectionTarget === section));
+    }
+    document.querySelector('.settings-section[data-section="' + section + '"]')
+      ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+
+  async function openSettings() {
+    for (const section of ['general', 'editor', 'terminal', 'data', 'ssh']) settingsSectionState(section, '');
+    settingsDirty.clear();
+    $('settings-search').value = '';
+    filterSettings('');
+    try {
+      const result = await call('get_settings', {}, 15000);
+      const values = result?.settings || {};
+      settingsFillInputs('general', values);
+      settingsFillInputs('editor', values);
+      settingsFillInputs('terminal', values);
+      $('settings-data-dir').textContent = result?.dataDir || '';
+      $('settings-data-dir').title = result?.dataDir || '';
+      $('settings-ssh-file').textContent = result?.sshStore || '';
+      $('settings-ssh-file').title = result?.sshStore || '';
+      try {
+        const clip = await call('list_clipboard', { query: '' }, 15000);
+        clipboardLimit = Number(clip?.limit) || 10;
+      } catch { clipboardLimit = 10; }
+      settingsFillInputs('data', { clipboardLimit });
+    } catch (error) {
+      settingsSectionState('general', error.message, true);
+    }
+    for (const button of document.querySelectorAll('.settings-footer button[data-save]')) button.disabled = true;
+    settingsDialog.showModal();
+    settingsNavTo('general');
+  }
+
+  async function closeSettings() {
+    if (settingsDirty.size) {
+      const ok = await confirmDialog('放弃修改', '有设置尚未保存，关闭后会丢失这些修改。', '放弃修改');
+      if (!ok) return;
+    }
+    settingsDirty.clear();
+    settingsDialog.close();
+  }
+
+  $('activity-settings').append(icon('gear'));
+  $('activity-settings').onclick = () => void openSettings();
+  $('settings-close').onclick = () => void closeSettings();
+  $('settings-search').oninput = event => filterSettings(event.target.value);
+  for (const button of document.querySelectorAll('.settings-nav button[data-section-target]')) {
+    button.onclick = () => settingsNavTo(button.dataset.sectionTarget);
+  }
+  for (const button of document.querySelectorAll('.settings-footer button[data-save]')) {
+    button.onclick = () => void saveSettingsSection(button.dataset.save);
+  }
+  for (const button of document.querySelectorAll('.settings-footer button[data-reset]')) {
+    button.onclick = () => resetSettingsSection(button.dataset.reset);
+  }
+  $('settings-reset-all').onclick = async () => {
+    if (!await confirmDialog('恢复默认', '把所有设置恢复为默认值，需要分别保存后才会生效。', '恢复默认')) return;
+    for (const section of ['general', 'editor', 'terminal', 'data']) resetSettingsSection(section);
+  };
+  for (const input of ['setting-notify', 'setting-terminal-start']) {
+    $(input).onchange = () => markSettingsDirty('general');
+  }
+  $('setting-wrap').onchange = () => markSettingsDirty('editor');
+  $('setting-terminal-font').onchange = () => markSettingsDirty('terminal');
+  $('setting-clip-limit').oninput = () => markSettingsDirty('data');
+  $('settings-ssh-manage').onclick = () => { settingsDialog.close(); selectLeftPanel('ssh'); };
+  for (const button of document.querySelectorAll('[data-copy]')) {
+    button.onclick = () => {
+      const value = $(button.dataset.copy).textContent;
+      if (value) copyText(value).then(() => { button.textContent = '已复制'; setTimeout(() => { button.textContent = '复制'; }, 1200); }, fail);
+    };
+  }  $('ssh-refresh').append(icon('refresh'));
   $('ssh-refresh').onclick = () => void loadSshProfiles();
+  let editingSshId = '';
+
+  function resetSshForm() {
+    editingSshId = '';
+    $('ssh-name').value = '';
+    $('ssh-host').value = '';
+    $('ssh-user').value = '';
+    $('ssh-port').value = '';
+    $('ssh-key').value = '';
+    $('ssh-command').value = '';
+    const cancel = $('ssh-cancel');
+    cancel.hidden = true;
+    $('ssh-save').textContent = '保存';
+  }
+
+  function editSshProfile(profile) {
+    editingSshId = profile.id;
+    $('ssh-name').value = profile.name || '';
+    $('ssh-host').value = profile.host || '';
+    $('ssh-user').value = profile.user || '';
+    $('ssh-port').value = profile.port && profile.port !== 22 ? String(profile.port) : '';
+    $('ssh-key').value = profile.identityFile || '';
+    $('ssh-command').value = '';
+    const cancel = $('ssh-cancel');
+    cancel.hidden = false;
+    $('ssh-save').textContent = '更新';
+    $('ssh-host').focus();
+  }
+
+  $('ssh-add').append(icon('plus'));
+  $('ssh-add').onclick = () => showSshForm(null);
+  $('ssh-form-close').onclick = () => { hideSshForm(); sshFeedback(''); };
+  $('ssh-cancel').onclick = () => { hideSshForm(); sshFeedback(''); };
+  $('ssh-key-pick').onclick = async () => {
+    try {
+      const result = await call('pick_file', {}, 60000);
+      if (result?.file) $('ssh-key').value = result.file;
+    } catch (error) { sshFeedback(error.message, true); }
+  };
+
   $('ssh-form').onsubmit = async event => {
     event.preventDefault();
     const command = $('ssh-command').value.trim();
-    if (!command) { sshFeedback('请粘贴一条 SSH 命令，例如 ssh root@host -p 22。', true); return; }
-    const parsed = parseSshCommandFields(command);
-    const fallbackName = parsed
-      ? (parsed.user ? parsed.user + '@' : '') + parsed.host + (parsed.port && parsed.port !== 22 ? ':' + parsed.port : '')
-      : '';
+    let connection;
+    if (command) {
+      const parsed = parseSshCommandFields(command);
+      if (!parsed) { sshFeedback('无法解析这条命令，请填写下面的主机等字段。', true); return; }
+      connection = parsed;
+    } else {
+      const host = $('ssh-host').value.trim();
+      if (!host) { sshFeedback('请填写主机，或粘贴一条 SSH 命令。', true); return; }
+      const user = $('ssh-user').value.trim();
+      const port = $('ssh-port').value.trim();
+      const key = $('ssh-key').value.trim();
+      connection = { kind: 'manual', host, ...(user ? { user } : {}), ...(port ? { port: Number(port) } : {}), ...(key ? { identityFile: key } : {}) };
+    }
+    const fallbackName = (connection.user ? connection.user + '@' : '') + connection.host + (connection.port && connection.port !== 22 ? ':' + connection.port : '');
     const name = $('ssh-name').value.trim() || fallbackName;
-    const profile = { command, name, ...(parsed || {}) };
+    const profile = { command, name, ...connection, ...(editingSshId ? { id: editingSshId } : {}) };
     const button = $('ssh-save');
     button.disabled = true;
     try {
       const result = await call('save_ssh_profile', { profile }, 15000);
       sshProfiles = Array.isArray(result?.profiles) ? result.profiles : [];
       renderSshProfiles();
-      $('ssh-command').value = '';
-      $('ssh-name').value = '';
-      sshFeedback('');
-      $('ssh-command').focus();
+      const saved = result?.profile?.name || name;
+      hideSshForm();
+      sshFeedback('已保存「' + saved + '」。');
+      $('ssh-add').focus();
     } catch (error) {
       sshFeedback(error.message, true);
     } finally {
       button.disabled = false;
     }
+  };
+
+  async function testSshProfile(profile) {
+    sshFeedback('正在连接 ' + sshProfileTarget(profile) + '…');
+    try {
+      const result = await call('test_project_remote', { remote: { ...profile, directory: '/' } }, 30000);
+      sshFeedback('连接成功：' + (result?.label || sshProfileTarget(profile)));
+    } catch (error) {
+      sshFeedback('连接失败：' + error.message, true);
+    }
+  }
+
+  $('remote-key-pick').onclick = async () => {
+    try {
+      const result = await call('pick_file', {}, 60000);
+      if (result?.file) $('remote-key').value = result.file;
+    } catch (error) { remoteStatus(error.message, true); }
   };
   $('remote-profile').onchange = event => applySshProfile(event.target.value);
   $('remote-profile-save').onclick = () => void saveSshProfileFromForm();
@@ -8722,6 +10263,7 @@
         if (await checkInterfaceUpdate()) return;
       } else await connectDirect();
       connected = true;
+      void loadAppSettings();
       void startInputTrace();
       void loadAgents();
       let restored;
